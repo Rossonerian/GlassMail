@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,21 +34,28 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import com.glassmail.designsystem.GlassRadius
 import com.glassmail.designsystem.GlassSpacing
+import com.glassmail.designsystem.GlassMailPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +95,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun ComposeRoute(
     graph: AppGraph,
     account: MailAccount?,
@@ -114,6 +124,9 @@ fun ComposeRoute(
         factory = ComposeViewModel.factory(graph.draftRepository, account, draftId, graph.context, graph.contentResolver, graph.appearancePreferences.read().sendDelaySeconds),
     )
     val state by vm.state.collectAsStateWithLifecycle()
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sendFill = if (isDarkTheme) GlassMailPalette.interactivePrimaryDark else GlassMailPalette.interactivePrimaryLight
+    val sendContent = if (isDarkTheme) GlassMailPalette.onInteractivePrimaryDark else GlassMailPalette.onInteractivePrimaryLight
     val draft = state.draft
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val attachments = uris.mapNotNull { uri ->
@@ -128,6 +141,8 @@ fun ComposeRoute(
         vm.addAttachments(attachments)
     }
     var showCcBcc by rememberSaveable { mutableStateOf(state.rawCc.isNotBlank() || state.rawBcc.isNotBlank()) }
+    val toChips = remember(state.rawTo) { state.rawTo.split(',', ';').map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase() } }
+    var toInput by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -142,15 +157,33 @@ fun ComposeRoute(
                     else -> "Draft saved locally"
                 },
                 quality = quality,
-                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") } },
+                navigationIcon = {
+                    IconButton({
+                        if (toInput.isNotBlank()) {
+                            vm.updateTo((toChips + toInput.trim()).distinctBy { it.lowercase() }.joinToString(", "))
+                            toInput = ""
+                        }
+                        back()
+                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+                },
                 actions = {
                     Button(
                         enabled = state.status != DraftStatus.SENDING && state.status != DraftStatus.SENT && (state.status != DraftStatus.QUEUED || state.undoCountdownSeconds > 0),
-                        onClick = if (state.status == DraftStatus.QUEUED) vm::cancelQueuedSend else vm::send,
+                        onClick = {
+                            if (state.status == DraftStatus.QUEUED) {
+                                vm.cancelQueuedSend()
+                            } else {
+                                if (toInput.isNotBlank()) {
+                                    vm.updateTo((toChips + toInput.trim()).distinctBy { it.lowercase() }.joinToString(", "))
+                                    toInput = ""
+                                }
+                                vm.send()
+                            }
+                        },
                         shape = RoundedCornerShape(GlassRadius.innerLens),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = sendFill,
+                            contentColor = sendContent,
                         ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     ) {
@@ -209,24 +242,64 @@ fun ComposeRoute(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    BasicTextField(
-                        value = state.rawTo,
-                        onValueChange = vm::updateTo,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "To" },
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                        decorationBox = { inner ->
-                            if (state.rawTo.isBlank()) {
-                                Text(
-                                    "Recipients (comma separated)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f),
-                                )
+                    Column(Modifier.weight(1f)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            toChips.forEach { address ->
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(GlassRadius.chip))
+                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .6f))
+                                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        address,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 220.dp),
+                                    )
+                                    IconButton(
+                                        onClick = { vm.updateTo(toChips.filter { it != address }.joinToString(", ")) },
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                    ) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Remove $address", modifier = Modifier.size(14.dp))
+                                    }
+                                }
                             }
-                            inner()
-                        },
-                    )
+                            BasicTextField(
+                                value = toInput,
+                                onValueChange = { raw ->
+                                    if (raw.any { it == ',' || it == ';' || it == '\n' }) {
+                                        val parts = raw.split(',', ';', '\n').map(String::trim).filter(String::isNotBlank)
+                                        if (parts.isNotEmpty()) vm.updateTo((toChips + parts).distinctBy { it.lowercase() }.joinToString(", "))
+                                        toInput = ""
+                                    } else {
+                                        toInput = raw
+                                    }
+                                },
+                                modifier = Modifier.widthIn(min = 120.dp).semantics { contentDescription = "To" },
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                decorationBox = { inner ->
+                                    if (toInput.isBlank() && toChips.isEmpty()) {
+                                        Text(
+                                            "Recipients",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f),
+                                        )
+                                    }
+                                    inner()
+                                },
+                            )
+                        }
+                    }
                     if (!showCcBcc) {
                         TextButton(
                             onClick = { showCcBcc = true },
@@ -294,10 +367,24 @@ fun ComposeRoute(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Icon(
+                        when {
+                            attachment.mimeType.startsWith("image/") -> Icons.Outlined.Image
+                            attachment.mimeType.startsWith("video/") -> Icons.Outlined.VideoFile
+                            attachment.mimeType.startsWith("audio/") -> Icons.Outlined.AudioFile
+                            attachment.mimeType == "application/pdf" -> Icons.Outlined.PictureAsPdf
+                            else -> Icons.Outlined.InsertDriveFile
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(attachment.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text(attachment.mimeType, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (attachment.sizeBytes > 0) attachment.mimeType + " · " + android.text.format.Formatter.formatFileSize(androidx.compose.ui.platform.LocalContext.current, attachment.sizeBytes) else attachment.mimeType,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     IconButton(onClick = { vm.removeAttachment(attachment.uri) }) {
                         Icon(Icons.Outlined.Close, contentDescription = "Remove ${attachment.fileName}")
@@ -421,7 +508,7 @@ class ComposeViewModel(
     fun removeAttachment(uri: String) = update { it.copy(attachments = it.attachments.filterNot { attachment -> attachment.uri == uri }, status = DraftStatus.DRAFT) }
 
     fun send() {
-        if (sendJob?.isActive == true) return
+        if (sendJob?.isCompleted == false) return
         val current = _state.value
         if (current.status == DraftStatus.QUEUED) return cancelQueuedSend()
         if (current.status == DraftStatus.SENDING || current.status == DraftStatus.SENT) return
@@ -463,9 +550,11 @@ class ComposeViewModel(
         DelayedSendWorker.cancel(context, current.draft.draftId)
         val restored = current.draft.copy(status = DraftStatus.DRAFT, updatedAtEpochMillis = System.currentTimeMillis())
         _state.value = current.copy(draft = restored, status = DraftStatus.DRAFT, undoCountdownSeconds = 0, error = null)
-        viewModelScope.launch {
+        saveJob = viewModelScope.launch {
             activeSend?.cancelAndJoin()
+            coroutineContext.ensureActive()
             drafts.saveDraft(restored)
+            coroutineContext.ensureActive()
             RemoteDraftSyncWorker.enqueue(context, restored.draftId)
         }
     }
@@ -486,7 +575,7 @@ class ComposeViewModel(
         val current = _state.value
         if (current.status == DraftStatus.SENDING || current.status == DraftStatus.SENT) return
         val activeSend = sendJob
-        val wasQueuedOrSending = current.status == DraftStatus.QUEUED || activeSend?.isActive == true
+        val wasQueuedOrSending = current.status == DraftStatus.QUEUED || activeSend?.isCompleted == false
         if (wasQueuedOrSending) {
             activeSend?.cancel()
             countdownJob?.cancel()
@@ -498,6 +587,7 @@ class ComposeViewModel(
         saveJob = viewModelScope.launch {
             if (wasQueuedOrSending) activeSend?.cancelAndJoin()
             delay(AUTOSAVE_DELAY_MILLIS)
+            coroutineContext.ensureActive()
             drafts.saveDraft(next)
             coroutineContext.ensureActive()
             if (next.status == DraftStatus.DRAFT) RemoteDraftSyncWorker.enqueue(context, next.draftId)

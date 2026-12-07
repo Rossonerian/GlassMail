@@ -6,6 +6,7 @@ import com.glassmail.core.model.MailSyncResult
 import com.glassmail.core.security.CredentialStore
 import com.glassmail.domain.mail.DraftRepository
 import com.glassmail.domain.mail.MailAccount
+import com.glassmail.domain.mail.MailCategory
 import com.glassmail.domain.mail.MailListItem
 import com.glassmail.domain.mail.MailMessage
 import com.glassmail.domain.mail.MailMutation
@@ -326,6 +327,81 @@ class AppViewModelTest {
 
         viewModel.threadMutation(listOf(id), "delete").join()
         assertEquals(null, viewModel.undoableArchive.value)
+    }
+
+    @Test
+    fun `inboxUiState populates promotionsSummary in primary and clears on empty or non primary category`() = runTest(testDispatcher) {
+        val primaryMsg = MailListItem("p1", null, "Alice <alice@test.com>", "Hello", "Preview", 200L, true, false, emptyList(), false, MailCategory.PRIMARY)
+        val promo1 = MailListItem("pr1", null, "Acme <deals@acme.com>", "50% off", "Weekend deals", 300L, true, false, emptyList(), false, MailCategory.PROMOTIONS)
+        val promo2 = MailListItem("pr2", null, "Shop <news@shop.com>", "New arrivals", "See what's new", 250L, false, false, emptyList(), false, MailCategory.PROMOTIONS)
+        val promosFlow = MutableStateFlow(listOf(promo1, promo2))
+        val unreadCountsFlow = MutableStateFlow(mapOf(MailCategory.PRIMARY to 3, MailCategory.PROMOTIONS to 4))
+
+        every { repository.observeInbox("account1", MailCategory.PRIMARY) } returns flowOf(listOf(primaryMsg))
+        every { repository.observeInbox("account1", MailCategory.PROMOTIONS) } returns promosFlow
+        every { repository.observeInbox("account1", MailCategory.UPDATES) } returns flowOf(emptyList())
+        every { repository.observeCategoryUnreadCounts("account1") } returns unreadCountsFlow
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.inboxUiState.collect() }
+        runCurrent()
+
+        assertEquals(
+            mapOf(MailCategory.PRIMARY to 3, MailCategory.PROMOTIONS to 4),
+            viewModel.inboxUiState.value.unreadByCategory,
+        )
+        assertEquals(
+            PromotionsSummary(
+                unreadCount = 4,
+                totalCount = 2,
+                latestSender = "Acme <deals@acme.com>",
+                latestSubject = "50% off",
+                latestPreview = "Weekend deals",
+            ),
+            viewModel.inboxUiState.value.promotionsSummary,
+        )
+
+        unreadCountsFlow.value = emptyMap()
+        runCurrent()
+        assertEquals(1, viewModel.inboxUiState.value.promotionsSummary?.unreadCount)
+
+        unreadCountsFlow.value = mapOf(MailCategory.PRIMARY to 2, MailCategory.PROMOTIONS to 4)
+        viewModel.selectCategory(MailCategory.PROMOTIONS)
+        runCurrent()
+        assertEquals(null, viewModel.inboxUiState.value.promotionsSummary)
+        assertEquals(2, viewModel.inboxUiState.value.unreadByCategory[MailCategory.PRIMARY])
+
+        viewModel.selectCategory(MailCategory.PRIMARY)
+        promosFlow.value = emptyList()
+        runCurrent()
+        assertEquals(null, viewModel.inboxUiState.value.promotionsSummary)
+    }
+
+    @Test
+    fun `inboxUiState computes unified promotionsSummary across accounts`() = runTest(testDispatcher) {
+        val promo1 = MailListItem("pr1", null, "Store A", "Flash sale", "Today only", 500L, true, false, emptyList(), false, MailCategory.PROMOTIONS)
+        val promo2 = MailListItem("pr2", null, "Store B", "Clearance", "Save 30%", 400L, true, false, emptyList(), false, MailCategory.PROMOTIONS)
+        accountsFlow.value = listOf(
+            MailAccount("account1", "one@test.com", "READY"),
+            MailAccount("account2", "two@test.com", "READY"),
+        )
+        every { repository.observeUnifiedInbox(listOf("account1", "account2"), MailCategory.PRIMARY) } returns flowOf(emptyList())
+        every { repository.observeUnifiedInbox(listOf("account1", "account2"), MailCategory.PROMOTIONS) } returns flowOf(listOf(promo1, promo2))
+        every { repository.observeUnifiedCategoryUnreadCounts(listOf("account1", "account2")) } returns flowOf(mapOf(MailCategory.PROMOTIONS to 2))
+
+        viewModel.setUnifiedInbox(true)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.inboxUiState.collect() }
+        runCurrent()
+
+        assertEquals(
+            PromotionsSummary(
+                unreadCount = 2,
+                totalCount = 2,
+                latestSender = "Store A",
+                latestSubject = "Flash sale",
+                latestPreview = "Today only",
+            ),
+            viewModel.inboxUiState.value.promotionsSummary,
+        )
     }
 
 }

@@ -203,4 +203,30 @@ class GlassMailDatabaseInstrumentedTest {
         HistoricalRows.assertSurvive(sqlite, 10)
         assertEquals(listOf("a:message"), ftsMessageIds(sqlite, "Migrationneedle"))
     }
+
+    @Test fun observeAttachmentsForMessagesFiltersAndOrdersByPartId() = runBlocking {
+        db.accountDao().upsert(AccountEntity("a", "a@example.test", 1, "READY"))
+        db.mailDao().upsertMessages(
+            listOf(
+                MessageEntity("m1", "a", "1", "thread", "First", "Sender", 1, 1),
+                MessageEntity("m2", "a", "2", "thread", "Second", "Sender", 2, 1),
+                MessageEntity("m3", "a", "3", "other", "Other", "Sender", 3, 1),
+            ),
+        )
+        db.mailDao().upsertAttachments(
+            listOf(
+                AttachmentEntity("m1:2", "m1", "2", "second.pdf", "application/pdf", 200L),
+                AttachmentEntity("m1:1", "m1", "1", "first.pdf", "application/pdf", 100L),
+                AttachmentEntity("m2:1.1", "m2", "1.1", "reply.png", "image/png", 300L),
+                AttachmentEntity("m3:1", "m3", "1", "unrelated.txt", "text/plain", 50L),
+            ),
+        )
+
+        val rows = db.mailDao().observeAttachmentsForMessages(listOf("m1", "m2")).first()
+        assertEquals(listOf("m1:1", "m2:1.1", "m1:2"), rows.map { it.attachmentId })
+        val byMessageId = rows.groupBy { it.messageId }
+        assertEquals(listOf("m1:1", "m1:2"), byMessageId["m1"]?.map { it.attachmentId })
+        assertEquals(listOf("m2:1.1"), byMessageId["m2"]?.map { it.attachmentId })
+        assertTrue(db.mailDao().observeAttachmentsForMessages(emptyList()).first().isEmpty())
+    }
 }

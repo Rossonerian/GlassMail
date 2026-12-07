@@ -25,12 +25,15 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -41,11 +44,13 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -179,6 +184,73 @@ class ComposeSendRaceTest {
     }
 
     @Test
+    fun rapidCancelQueuedSendFollowedImmediatelyBySendCancelsRestoreAndQueuesResend() = runTest(dispatcher) {
+        val drafts = mockk<DraftRepository>(relaxed = true)
+        val vm = createViewModel(drafts = drafts, sendDelaySeconds = 5)
+        vm.updateTo("a@b.com")
+
+        vm.send()
+        runCurrent()
+        assertEquals(DraftStatus.QUEUED, vm.state.value.status)
+
+        vm.cancelQueuedSend()
+        assertEquals(DraftStatus.DRAFT, vm.state.value.status)
+        vm.send()
+        runCurrent()
+
+        assertEquals(DraftStatus.QUEUED, vm.state.value.status)
+        verify(exactly = 0) { RemoteDraftSyncWorker.enqueue(any(), any()) }
+        verify(exactly = 2) { DelayedSendWorker.enqueue(any(), any(), 5) }
+        coVerify(exactly = 0) { drafts.saveDraft(match { it.status == DraftStatus.DRAFT }) }
+    }
+
+    @Test
+    fun rapidUpdateSubjectDuringCancellingSendJobJoinsSendJobBeforeSaving() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val drafts = mockk<DraftRepository>(relaxed = true)
+        val saved = mutableListOf<Pair<DraftStatus, String>>()
+        var firstSave = true
+        coEvery { drafts.saveDraft(any()) } coAnswers {
+            val draft = firstArg<MailDraft>()
+            saved += draft.status to draft.subject
+            if (firstSave) {
+                firstSave = false
+                withContext(NonCancellable) {
+                    gate.await()
+                }
+            }
+        }
+        val vm = createViewModel(drafts = drafts, sendDelaySeconds = 5)
+        vm.updateTo("a@b.com")
+
+        vm.send()
+        runCurrent()
+        assertEquals(listOf(DraftStatus.QUEUED to ""), saved)
+
+        // Cancel puts sendJob into Cancelling (isActive=false, isCompleted=false) while blocked on gate.
+        vm.cancelQueuedSend()
+        vm.updateSubject("Updated subject")
+
+        advanceTimeBy(500)
+        runCurrent()
+        // Autosave must still be waiting for the Cancelling sendJob to finish before saving.
+        assertEquals(listOf(DraftStatus.QUEUED to ""), saved)
+
+        gate.complete(Unit)
+        advanceTimeBy(500)
+        runCurrent()
+
+        assertEquals(DraftStatus.DRAFT, vm.state.value.status)
+        assertEquals("Updated subject", vm.state.value.draft.subject)
+        assertEquals(
+            listOf(DraftStatus.QUEUED to "", DraftStatus.DRAFT to "Updated subject"),
+            saved,
+        )
+        verify(exactly = 0) { DelayedSendWorker.enqueue(any(), any(), any()) }
+        verify(exactly = 1) { RemoteDraftSyncWorker.enqueue(any(), any()) }
+    }
+
+    @Test
     fun invalidRecipientPreservesPendingAutosaveAndSendingSentBlocksUpdateTo() = runTest(dispatcher) {
         val drafts = mockk<DraftRepository>(relaxed = true)
         val draftFlow = MutableStateFlow<MailDraft?>(
@@ -213,34 +285,65 @@ class ComposeSendRaceTest {
     }
 
     @Test
-    fun attachmentStreamNullOrSecurityExceptionMapsToIOExceptionAndAttachmentError() = runTest(dispatcher) {
+    fun delayedSendWorkerMapsNullAndSecurityExceptionStreamsToAttachmentFailure() = runTest(dispatcher) {
         val contentResolver = mockk<ContentResolver>()
         val uri = mockk<Uri>()
-        every { contentResolver.openInputStream(uri) } returns null andThenThrows SecurityException("denied")
+        mockkStatic(Uri::class)
+        try {
+            every { Uri.parse("content://test/file.txt") } returns uri
 
-        val attachment = OutgoingAttachment("file.txt", "text/plain", 10L) {
-            try {
-                contentResolver.openInputStream(uri) ?: throw IOException("Attachment is unavailable")
-            } catch (error: SecurityException) {
-                throw IOException("Attachment permission revoked", error)
+            val credentialProvider = object : SmtpCredentialProvider {
+                override suspend fun <T> withCredential(accountId: String, block: suspend (CharArray) -> T): T? =
+                    block("pass".toCharArray())
             }
-        }
+            var smtpCalled = false
+            val mailSender = GmailSmtpMailSender(
+                credentialProvider = credentialProvider,
+                smtpSubmitOverride = { _, _, _, _, _ -> smtpCalled = true },
+            )
+            val draftRepository = mockk<DraftRepository>(relaxed = true)
+            val mailRepository = mockk<MailRepository>()
+            val app = mockk<GlassMailApplication>(relaxed = true)
+            val graph = mockk<AppGraph>(relaxed = true)
+            every { app.contentResolver } returns contentResolver
+            every { app.graph } returns graph
+            every { graph.draftRepository } returns draftRepository
+            every { graph.mailRepository } returns mailRepository
+            every { graph.mailSender } returns mailSender
+            every { mailRepository.observeAccounts() } returns flowOf(listOf(account))
 
-        var nullThrewIo = false
-        try {
-            attachment.openStream()
-        } catch (_: IOException) {
-            nullThrewIo = true
-        }
-        assertTrue(nullThrewIo)
+            val draftWithAttachment = MailDraft(
+                draftId = "d-att",
+                accountId = account.accountId,
+                to = listOf("to@example.com"),
+                subject = "Attachment test",
+                body = "body",
+                attachments = listOf(DraftAttachment("content://test/file.txt", "file.txt", "text/plain", 3L)),
+                status = DraftStatus.QUEUED,
+            )
+            every { draftRepository.observeDraft("d-att") } returns flowOf(draftWithAttachment)
 
-        var secThrewIo = false
-        try {
-            attachment.openStream()
-        } catch (_: IOException) {
-            secThrewIo = true
+            val params = mockk<WorkerParameters>(relaxed = true)
+            every { params.inputData } returns workDataOf(DelayedSendWorker.KEY_DRAFT_ID to "d-att")
+
+            // 1. Pre-flight stream succeeds, then second open during SMTP encoding returns null -> IOException -> SendMailError.Attachment -> FAILED.
+            every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(byteArrayOf(1, 2, 3)) andThen null
+            assertEquals(ListenableWorker.Result.failure(), DelayedSendWorker(app, params).doWork())
+            assertTrue(!smtpCalled)
+
+            // 2. Pre-flight stream succeeds, then second open throws SecurityException -> IOException -> SendMailError.Attachment -> FAILED.
+            every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(byteArrayOf(1, 2, 3)) andThenThrows SecurityException("denied")
+            assertEquals(ListenableWorker.Result.failure(), DelayedSendWorker(app, params).doWork())
+            assertTrue(!smtpCalled)
+
+            // 3. Pre-flight open returns null -> FAILED before SMTP.
+            every { contentResolver.openInputStream(uri) } returns null
+            assertEquals(ListenableWorker.Result.failure(), DelayedSendWorker(app, params).doWork())
+
+            coVerify(exactly = 3) { draftRepository.saveDraft(match { it.status == DraftStatus.FAILED }) }
+        } finally {
+            unmockkStatic(Uri::class)
         }
-        assertTrue(secThrewIo)
     }
 
     @Test
@@ -271,6 +374,57 @@ class ComposeSendRaceTest {
 
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.success(), result)
+    }
+
+    @Test
+    fun delayedSendWorkerReturnsSuccessOnSqliteConstraintExceptionAcrossLifecycleSites() = runTest(dispatcher) {
+        val draftRepository = mockk<DraftRepository>()
+        val mailRepository = mockk<MailRepository>()
+        val mailSender = mockk<GmailSmtpMailSender>()
+        val app = mockk<GlassMailApplication>(relaxed = true)
+        val graph = mockk<AppGraph>(relaxed = true)
+        every { app.graph } returns graph
+        every { graph.draftRepository } returns draftRepository
+        every { graph.mailRepository } returns mailRepository
+        every { graph.mailSender } returns mailSender
+        every { mailRepository.observeAccounts() } returns flowOf(listOf(account))
+
+        val params = mockk<WorkerParameters>(relaxed = true)
+
+        // 1. DraftStatus.SENDING recovery save throws SQLiteConstraintException.
+        every { params.inputData } returns workDataOf(DelayedSendWorker.KEY_DRAFT_ID to "d-sending")
+        every { draftRepository.observeDraft("d-sending") } returns flowOf(
+            MailDraft("d-sending", account.accountId, to = listOf("to@example.com"), status = DraftStatus.SENDING),
+        )
+        coEvery { draftRepository.saveDraft(any()) } throws SQLiteConstraintException("FK sending")
+        assertEquals(ListenableWorker.Result.success(), DelayedSendWorker(app, params).doWork())
+
+        // 2. Invalid-recipient FAILED save throws SQLiteConstraintException.
+        every { params.inputData } returns workDataOf(DelayedSendWorker.KEY_DRAFT_ID to "d-invalid")
+        every { draftRepository.observeDraft("d-invalid") } returns flowOf(
+            MailDraft("d-invalid", account.accountId, to = emptyList(), status = DraftStatus.QUEUED),
+        )
+        coEvery { draftRepository.saveDraft(any()) } throws SQLiteConstraintException("FK invalid")
+        assertEquals(ListenableWorker.Result.success(), DelayedSendWorker(app, params).doWork())
+
+        // 3. Post-SMTP Sent save throws SQLiteConstraintException.
+        every { params.inputData } returns workDataOf(DelayedSendWorker.KEY_DRAFT_ID to "d-sent")
+        every { draftRepository.observeDraft("d-sent") } returns flowOf(
+            MailDraft("d-sent", account.accountId, to = listOf("to@example.com"), status = DraftStatus.QUEUED),
+        )
+        coEvery { mailSender.send(any(), any()) } returns SendMailResult.Sent
+        coEvery { draftRepository.saveDraft(match { it.status == DraftStatus.SENDING }) } returns Unit
+        coEvery { draftRepository.saveDraft(match { it.status == DraftStatus.SENT }) } throws SQLiteConstraintException("FK sent")
+        assertEquals(ListenableWorker.Result.success(), DelayedSendWorker(app, params).doWork())
+
+        // 4. Post-SMTP Failed and Uncertain saves throw SQLiteConstraintException.
+        coEvery { mailSender.send(any(), any()) } returns SendMailResult.Failed(SendMailError.Protocol)
+        coEvery { draftRepository.saveDraft(match { it.status == DraftStatus.FAILED }) } throws SQLiteConstraintException("FK failed")
+        assertEquals(ListenableWorker.Result.success(), DelayedSendWorker(app, params).doWork())
+
+        coEvery { mailSender.send(any(), any()) } returns SendMailResult.Uncertain
+        coEvery { draftRepository.saveDraft(match { it.status == DraftStatus.UNCERTAIN }) } throws SQLiteConstraintException("FK uncertain")
+        assertEquals(ListenableWorker.Result.success(), DelayedSendWorker(app, params).doWork())
     }
 
     @Test

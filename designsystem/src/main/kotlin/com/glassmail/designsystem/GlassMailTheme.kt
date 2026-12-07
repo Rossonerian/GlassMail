@@ -15,8 +15,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,17 +36,17 @@ object GlassMailPalette {
 
     private fun ramp(vararg hex: Long) = Ramp(hex.map { Color(it.toInt()) })
 
-    val lightText = ramp(0xFFF6F3EE, 0xFFEDE8DE, 0xFFDCD0BC, 0xFFCAB99B, 0xFFB9A179, 0xFFA78A58, 0xFF866E46, 0xFF645335, 0xFF433723, 0xFF211C12, 0xFF110E09)
-    val lightBackground = ramp(0xFFF6F3EF, 0xFFEDE6DE, 0xFFDACEBE, 0xFFC8B59D, 0xFFB69D7C, 0xFFA3845C, 0xFF836A49, 0xFF624F37, 0xFF413525, 0xFF211A12, 0xFF100D09)
-    val lightPrimary = ramp(0xFFF6F3EE, 0xFFEDE7DE, 0xFFDBCFBD, 0xFFC9B69C, 0xFFB89E7A, 0xFFA68659, 0xFF856B47, 0xFF635036, 0xFF423624, 0xFF211B12, 0xFF110D09)
-    val lightSecondary = ramp(0xFFF4F6EF, 0xFFEAEDDE, 0xFFD5DBBD, 0xFFC0C99C, 0xFFABB77B, 0xFF96A45B, 0xFF788448, 0xFF5A6336, 0xFF3C4224, 0xFF1E2112, 0xFF0F1009)
-    val lightAccent = ramp(0xFFF4F6EF, 0xFFE8EDDE, 0xFFD2DBBD, 0xFFBBC99C, 0xFFA5B77B, 0xFF8EA45B, 0xFF728448, 0xFF556336, 0xFF394224, 0xFF1C2112, 0xFF0E1009)
+    val lightText = ramp(0xFFF7F8F9, 0xFFECEFF2, 0xFFD8DDE3, 0xFFB9C1CB, 0xFF98A2B0, 0xFF7C8796, 0xFF667080, 0xFF4D5663, 0xFF353D48, 0xFF1F252E, 0xFF12161C)
+    val lightBackground = ramp(0xFFF6F7F8, 0xFFEDF0F2, 0xFFDDE2E7, 0xFFC6CED6, 0xFFA8B2BD, 0xFF8792A1, 0xFF6B7686, 0xFF525C6B, 0xFF3A4350, 0xFF232A35, 0xFF0D1015)
+    val lightPrimary = ramp(0xFFF0F7F6, 0xFFDBEBE9, 0xFFB7D7D3, 0xFF5CBDB4, 0xFF479890, 0xFF2A837B, 0xFF17756D, 0xFF0E6B63, 0xFF0B564F, 0xFF083E39, 0xFF06211E)
+    val lightSecondary = ramp(0xFFF2F5F7, 0xFFE0E7EC, 0xFFC2D0DA, 0xFF9FB4C2, 0xFF7D97A9, 0xFF617E91, 0xFF4E687A, 0xFF3E5363, 0xFF2E3F4C, 0xFF1F2B35, 0xFF121A21)
+    val lightAccent = ramp(0xFFF2F5F7, 0xFFE0E7EC, 0xFFC2D0DA, 0xFF9FB4C2, 0xFF7D97A9, 0xFF617E91, 0xFF4E687A, 0xFF3E5363, 0xFF2E3F4C, 0xFF1F2B35, 0xFF121A21)
 
-    val darkText = ramp(0xFF110E09, 0xFF211B12, 0xFF433723, 0xFF645235, 0xFF866D46, 0xFFA78958, 0xFFB9A079, 0xFFCAB89B, 0xFFDCD0BC, 0xFFEDE7DE, 0xFFF6F3EE)
-    val darkBackground = ramp(0xFF100D09, 0xFF211A12, 0xFF413525, 0xFF624F37, 0xFF836A49, 0xFFA3845C, 0xFFB69D7C, 0xFFC8B59D, 0xFFDACEBE, 0xFFEDE6DE, 0xFFF6F3EF)
-    val darkPrimary = ramp(0xFF110D09, 0xFF211B12, 0xFF423624, 0xFF635036, 0xFF856B47, 0xFFA68659, 0xFFB89E7A, 0xFFC9B69C, 0xFFDBCFBD, 0xFFEDE7DE, 0xFFF6F3EE)
-    val darkSecondary = ramp(0xFF0F1009, 0xFF1E2112, 0xFF3C4224, 0xFF5A6336, 0xFF788448, 0xFF96A45B, 0xFFABB77B, 0xFFC0C99C, 0xFFD5DBBD, 0xFFEAEDDE, 0xFFF4F6EF)
-    val darkAccent = ramp(0xFF0E1009, 0xFF1C2112, 0xFF394224, 0xFF556336, 0xFF728448, 0xFF8EA45B, 0xFFA5B77B, 0xFFBBC99C, 0xFFD2DBBD, 0xFFE8EDDE, 0xFFF4F6EF)
+    val darkText = ramp(0xFF12161C, 0xFF1F252E, 0xFF353D48, 0xFF4D5663, 0xFF667080, 0xFF7C8796, 0xFF98A2B0, 0xFFB9C1CB, 0xFFD8DDE3, 0xFFECEFF2, 0xFFF7F8F9)
+    val darkBackground = ramp(0xFF0D1015, 0xFF232A35, 0xFF3A4350, 0xFF525C6B, 0xFF6B7686, 0xFF8792A1, 0xFFA8B2BD, 0xFFC6CED6, 0xFFDDE2E7, 0xFFEDF0F2, 0xFFF6F7F8)
+    val darkPrimary = ramp(0xFF06211E, 0xFF083E39, 0xFF0B564F, 0xFF0E6B63, 0xFF17756D, 0xFF2A837B, 0xFF479890, 0xFF5CBDB4, 0xFFB7D7D3, 0xFFDBEBE9, 0xFFF0F7F6)
+    val darkSecondary = ramp(0xFF121A21, 0xFF1F2B35, 0xFF2E3F4C, 0xFF3E5363, 0xFF4E687A, 0xFF617E91, 0xFF7D97A9, 0xFF9FB4C2, 0xFFC2D0DA, 0xFFE0E7EC, 0xFFF2F5F7)
+    val darkAccent = ramp(0xFF121A21, 0xFF1F2B35, 0xFF2E3F4C, 0xFF3E5363, 0xFF4E687A, 0xFF617E91, 0xFF7D97A9, 0xFF9FB4C2, 0xFFC2D0DA, 0xFFE0E7EC, 0xFFF2F5F7)
 
     val DarkBase get() = darkBackground[50]
     val DarkSurface get() = darkBackground[100]
@@ -57,13 +55,56 @@ object GlassMailPalette {
     val LightSurface get() = lightBackground[100]
     val LightVariant get() = lightBackground[200]
 
-    val Priority = AmbientPalette(Color(0xFFA68659), Color(0xFF856B47))
-    val Updates = AmbientPalette(Color(0xFF96A45B), Color(0xFF788448))
-    val Newsletters = AmbientPalette(Color(0xFF8EA45B), Color(0xFF556336))
-    val Personal = AmbientPalette(Color(0xFFA5B77B), Color(0xFF728448))
-    val Work = AmbientPalette(Color(0xFFC0C99C), Color(0xFF5A6336))
-    val Promotions = AmbientPalette(Color(0xFFB69D7C), Color(0xFF836A49))
-    val Reminders = AmbientPalette(Color(0xFFABB77B), Color(0xFF788448))
+    val Priority = AmbientPalette(Color(0xFF4E93A3), Color(0xFF33647E))
+    val Updates = AmbientPalette(Color(0xFF7C9B72), Color(0xFF5A7A50))
+    val Newsletters = AmbientPalette(Color(0xFF8A9B6E), Color(0xFF5F7048))
+    val Personal = AmbientPalette(Color(0xFFC2A878), Color(0xFF96805A))
+    val Work = AmbientPalette(Color(0xFF7D97A9), Color(0xFF4E687A))
+    val Promotions = AmbientPalette(Color(0xFFC08A6E), Color(0xFF96654E))
+    val Reminders = AmbientPalette(Color(0xFFA3A86E), Color(0xFF7A7E48))
+
+    // Porcelain & Ink semantic tokens — single source of truth; interactive accents are AA on their canvas.
+    val canvasLight = Color(0xFFF6F7F8)
+    val canvasDark = Color(0xFF0D1015)
+    val ambientGlowPrimaryLight = Color(0xFFDBEBE9)
+    val ambientGlowPrimaryDark = Color(0xFF14332F)
+    val ambientGlowSecondaryLight = Color(0xFFE0E7EC)
+    val ambientGlowSecondaryDark = Color(0xFF1F2B35)
+    val rowSurfaceUnreadLight = Color(0xFFFFFFFF)
+    val rowSurfaceUnreadDark = Color(0xFF161C26)
+    val rowSurfaceReadLight = Color(0xFFF0F2F4)
+    val rowSurfaceReadDark = Color(0xFF0D1015)
+    val rowDividerLight = Color(0xFFE3E7EB)
+    val rowDividerDark = Color(0xFF222B36)
+    val glassSurfaceFillLight = Color(0xFFF8F9FA)
+    val glassSurfaceFillDark = Color(0xFF171D27)
+    val glassSurfaceElevatedLight = Color(0xFFFFFFFF)
+    val glassSurfaceElevatedDark = Color(0xFF1B222C)
+    val glassSpecularTopRimLight = Color(0xFFFFFFFF)
+    val glassSpecularTopRimDark = Color(0xFFE6ECF2)
+    val glassRimTintLight = Color(0xFFB9C1CB)
+    val glassRimTintDark = Color(0xFF98A2B0)
+    val glassShadowLight = Color(0xFF1A2027)
+    val glassShadowDark = Color(0xFF000000)
+    val textPrimaryLight = Color(0xFF171A1F)
+    val textPrimaryDark = Color(0xFFE9EDF2)
+    val textSecondaryLight = Color(0xFF454C55)
+    val textSecondaryDark = Color(0xFFB4BDC9)
+    val textMutedLight = Color(0xFF5F6877)
+    val textMutedDark = Color(0xFF8792A1)
+    val interactivePrimaryLight = Color(0xFF0E6B63)
+    val interactivePrimaryDark = Color(0xFF5CBDB4)
+    val onInteractivePrimaryLight = Color(0xFFF3F8F7)
+    val onInteractivePrimaryDark = Color(0xFF06211E)
+    val interactiveAccentLight = Color(0xFF33647E)
+    val interactiveAccentDark = Color(0xFF7FC9C2)
+    val activeChipFillLight = Color(0xFFDBEBE9)
+    val activeChipFillDark = Color(0xFF14332F)
+    val activeChipTextLight = Color(0xFF0B3D39)
+    val activeChipTextDark = Color(0xFFA7DCD5)
+    val webViewReaderCardLight = Color(0xFFFFFFFF)
+    val webViewReaderCardDark = Color(0xFFE9EDF2)
+
 }
 
 object GlassSpacing {
@@ -173,76 +214,6 @@ fun GlassMailTheme(
     MaterialTheme(colorScheme = scheme, typography = GlassMailTypography, content = content)
 }
 
-private val GlassMailTypography = androidx.compose.material3.Typography(
-    displayLarge = TextStyle(fontFamily = FontFamily(Font(R.font.lobster_two_bold_italic, FontWeight.Bold, FontStyle.Italic)), fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic),
-    displayMedium = TextStyle(fontFamily = FontFamily(Font(R.font.lobster_two_bold_italic, FontWeight.Bold, FontStyle.Italic)), fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic),
-    displaySmall = TextStyle(fontFamily = FontFamily(Font(R.font.lobster_two_bold_italic, FontWeight.Bold, FontStyle.Italic)), fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic),
-    headlineLarge = TextStyle(fontFamily = FontFamily(Font(R.font.lobster_two_bold_italic, FontWeight.Bold, FontStyle.Italic)), fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic),
-    headlineMedium = TextStyle(fontFamily = FontFamily(Font(R.font.trirong_regular, FontWeight.Normal)), fontSize = 26.sp, lineHeight = 34.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily(Font(R.font.trirong_regular, FontWeight.Normal)), fontSize = 22.sp, lineHeight = 30.sp),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily(Font(R.font.trirong_regular, FontWeight.Normal)),
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        fontWeight = FontWeight.Normal,
-        letterSpacing = (-0.3).sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily(Font(R.font.trirong_regular, FontWeight.Normal)),
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.Normal,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily(Font(R.font.trirong_regular, FontWeight.Normal)),
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Normal,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.Normal,
-        letterSpacing = 0.1.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Normal,
-        letterSpacing = 0.15.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        fontWeight = FontWeight.Normal,
-        letterSpacing = 0.2.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.1.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.2.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily(Font(R.font.maitree_regular, FontWeight.Normal)),
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.2.sp,
-    ),
-)
-
 @Composable
 fun AmbientCanvas(ambient: AmbientPalette, dark: Boolean, content: @Composable () -> Unit) {
     val first by androidx.compose.animation.animateColorAsState(
@@ -275,3 +246,21 @@ fun AmbientCanvas(ambient: AmbientPalette, dark: Boolean, content: @Composable (
             ),
     ) { content() }
 }
+
+private val GlassMailTypography = androidx.compose.material3.Typography(
+    displayLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+    displayMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
+    displaySmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    headlineLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.1.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.15.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
+)

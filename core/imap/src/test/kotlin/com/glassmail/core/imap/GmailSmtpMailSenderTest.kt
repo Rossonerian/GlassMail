@@ -126,4 +126,27 @@ class GmailSmtpMailSenderTest {
         assertTrue(encoded.contains("application/octet-stream"))
         assertTrue(!encoded.contains("X-Injected"))
     }
+
+    @Test fun `Rfc822MessageEncoder sanitizes CRLF and NUL in attachment fileName`() {
+        val mail = OutgoingMail(
+            operationId = "op",
+            accountId = "a",
+            from = account.email,
+            to = listOf("to@example.com"),
+            subject = "x",
+            body = "x",
+            attachments = listOf(
+                OutgoingAttachment(
+                    fileName = "report\r\nX-Injected: evil\nname\u0000.pdf",
+                    mimeType = "application/pdf",
+                    sizeBytes = 3L,
+                    openStream = { java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) }
+                )
+            )
+        )
+        val encoded = Rfc822MessageEncoder.encode(mail).toString(Charsets.UTF_8)
+        assertTrue("Expected no injected header line, got:\n$encoded", encoded.lines().none { it.startsWith("X-Injected:") })
+        assertTrue(!encoded.contains('\u0000'))
+        assertTrue("Expected sanitized filename in:\n$encoded", encoded.contains("report__X-Injected: evil_name_.pdf"))
+    }
 }

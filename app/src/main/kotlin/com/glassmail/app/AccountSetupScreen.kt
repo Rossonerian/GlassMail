@@ -1,7 +1,9 @@
 package com.glassmail.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -19,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
@@ -86,37 +89,42 @@ fun AccountSetupRoute(graph: AppGraph, onConnected: () -> Unit = {}) {
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = GlassSpacing.lg, vertical = GlassSpacing.xl),
+                .padding(horizontal = GlassSpacing.lg, vertical = GlassSpacing.base),
             verticalArrangement = Arrangement.spacedBy(GlassSpacing.md),
         ) {
-            Spacer(Modifier.height(GlassSpacing.md))
-            Icon(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.glerio_logo),
-                contentDescription = "glerio logo",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(64.dp),
-            )
-            Text(
-                "glerio",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            FlatMetadata("Local-first Gmail setup", color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(GlassSpacing.xs))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(GlassSpacing.md),
+            ) {
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.glerio_logo),
+                    contentDescription = "glerio logo",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(52.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "glerio",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    FlatMetadata("Local-first Gmail setup", color = MaterialTheme.colorScheme.primary)
+                }
+            }
             Text(
                 "Connect one Gmail account securely. Mail metadata is cached locally so the inbox stays responsive and useful offline.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-        Spacer(Modifier.height(GlassSpacing.xs))
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(GlassRadius.card))
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(GlassRadius.card))
-                .padding(GlassSpacing.md),
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(GlassRadius.card))
+                .padding(GlassSpacing.base),
             verticalArrangement = Arrangement.spacedBy(GlassSpacing.md),
         ) {
             SetupField("Gmail address", email, { email = it }, "you@gmail.com", KeyboardType.Email)
@@ -129,16 +137,24 @@ fun AccountSetupRoute(graph: AppGraph, onConnected: () -> Unit = {}) {
             )
 
             val uriHandler = LocalUriHandler.current
-            Text(
-                text = "Open Google App Passwords",
-                modifier = Modifier.clickable(role = Role.Button) {
-                    uriHandler.openUri(GOOGLE_APP_PASSWORDS_URL)
-                },
-                style = MaterialTheme.typography.labelLarge.merge(
-                    TextStyle(textDecoration = TextDecoration.Underline),
-                ),
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(GlassRadius.sm))
+                    .clickable(role = Role.Button) {
+                        uriHandler.openUri(GOOGLE_APP_PASSWORDS_URL)
+                    }
+                    .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = "Open Google App Passwords",
+                    style = MaterialTheme.typography.labelLarge.merge(
+                        TextStyle(textDecoration = TextDecoration.Underline),
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
 
             Button(
                 modifier = Modifier
@@ -223,9 +239,10 @@ private fun SetupField(label: String, value: String, onValueChange: (String) -> 
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(GlassRadius.sm))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(GlassRadius.sm))
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(GlassRadius.md))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(GlassRadius.md))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

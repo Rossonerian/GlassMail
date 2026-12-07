@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'glass_mail_theme.dart';
+
 /// GlassMail's native 16-field material contract, measured in logical pixels
 /// for distances and normalized values for optical strengths.
 ///
@@ -11,6 +13,8 @@ class GlassMaterial {
     this.blur = 18,
     this.saturation = 1.05,
     this.tint,
+    this.specularTopRim,
+    this.rimTint,
     this.opacity = .52,
     this.refraction = .24,
     this.refractionHeight = 8,
@@ -29,6 +33,8 @@ class GlassMaterial {
   final double blur;
   final double saturation;
   final Color? tint;
+  final Color? specularTopRim;
+  final Color? rimTint;
   final double opacity;
   final double refraction;
   final double refractionHeight;
@@ -42,9 +48,38 @@ class GlassMaterial {
   final double innerShadow;
   final double interactionStrength;
   final double luminanceAdaptation;
+
+  GlassMaterial copyWith({
+    Color? tint,
+    Color? specularTopRim,
+    Color? rimTint,
+    double? blur,
+    double? opacity,
+  }) => GlassMaterial(
+    blur: blur ?? this.blur,
+    saturation: saturation,
+    tint: tint ?? this.tint,
+    specularTopRim: specularTopRim ?? this.specularTopRim,
+    rimTint: rimTint ?? this.rimTint,
+    opacity: opacity ?? this.opacity,
+    refraction: refraction,
+    refractionHeight: refractionHeight,
+    dispersion: dispersion,
+    rimLight: rimLight,
+    specularIntensity: specularIntensity,
+    specularAngle: specularAngle,
+    highlightFalloff: highlightFalloff,
+    shadow: shadow,
+    cornerRadius: cornerRadius,
+    innerShadow: innerShadow,
+    interactionStrength: interactionStrength,
+    luminanceAdaptation: luminanceAdaptation,
+  );
 }
 
 abstract final class GlassPresets {
+  // Use glass only on floating chrome. List rows and reading content use
+  // opaque or tinted fills and never sample a live backdrop.
   static const navigation = GlassMaterial(
     blur: 20,
     opacity: .48,
@@ -54,6 +89,8 @@ abstract final class GlassPresets {
     specularIntensity: .45,
     shadow: 14,
     cornerRadius: 30,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const toolbar = GlassMaterial(
     blur: 16,
@@ -64,6 +101,8 @@ abstract final class GlassPresets {
     specularIntensity: .40,
     shadow: 10,
     cornerRadius: 20,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const search = GlassMaterial(
     blur: 16,
@@ -74,6 +113,8 @@ abstract final class GlassPresets {
     specularIntensity: .42,
     shadow: 8,
     cornerRadius: 16,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const floatingAction = GlassMaterial(
     blur: 24,
@@ -84,6 +125,8 @@ abstract final class GlassPresets {
     specularIntensity: .60,
     shadow: 18,
     cornerRadius: 28,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const bottomBar = GlassMaterial(
     blur: 22,
@@ -94,6 +137,8 @@ abstract final class GlassPresets {
     specularIntensity: .44,
     shadow: 16,
     cornerRadius: 24,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const sheet = GlassMaterial(
     blur: 28,
@@ -144,6 +189,8 @@ abstract final class GlassPresets {
     specularIntensity: .35,
     shadow: 12,
     cornerRadius: 24,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
   static const composeChrome = GlassMaterial(
     blur: 18,
@@ -154,5 +201,7 @@ abstract final class GlassPresets {
     specularIntensity: .35,
     shadow: 12,
     cornerRadius: 20,
+    specularTopRim: GlassMailPalette.glassSpecularTopRimLight,
+    rimTint: GlassMailPalette.glassRimTintLight,
   );
 }

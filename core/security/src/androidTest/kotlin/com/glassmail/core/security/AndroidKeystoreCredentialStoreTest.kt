@@ -4,9 +4,20 @@ import android.content.Context
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.security.KeyStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -123,5 +134,105 @@ class AndroidKeystoreCredentialStoreTest {
         }
 
         assertNull(result)
+    }
+
+    @Test
+    fun cancellationInsideWithCredentialZeroesCredentialBuffer() = runBlocking {
+        val password = "cancel_secret_password"
+        credentialStore.store(accountId, password.toCharArray())
+
+        var capturedArray: CharArray? = null
+        val entered = CompletableDeferred<Unit>()
+        val job = launch {
+            credentialStore.withCredential(accountId) { retrievedCharArray ->
+                capturedArray = retrievedCharArray
+                assertEquals(password, String(retrievedCharArray))
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        entered.await()
+        job.cancelAndJoin()
+
+        assertTrue(job.isCancelled)
+        assertNotNull(capturedArray)
+        assertTrue("Credential buffer should be zeroed on coroutine cancellation", capturedArray!!.all { it == '\u0000' })
+
+        var thrownBuffer: CharArray? = null
+        var caughtCancellation = false
+        try {
+            credentialStore.withCredential(accountId) { retrievedCharArray ->
+                thrownBuffer = retrievedCharArray
+                throw CancellationException("explicit cancellation")
+            }
+        } catch (_: CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue(caughtCancellation)
+        assertNotNull(thrownBuffer)
+        assertTrue("Credential buffer should be zeroed when block throws CancellationException", thrownBuffer!!.all { it == '\u0000' })
+    }
+
+    @Test
+    fun withCredentialOnMissingOrDeletedAccountDoesNotCreateKeystoreKey() = runBlocking {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "glassmail.app-password.v1"
+        if (keyStore.containsAlias(alias)) {
+            keyStore.deleteEntry(alias)
+        }
+        assertFalse(keyStore.containsAlias(alias))
+
+        val missingResult = credentialStore.withCredential("non_existent_account") {
+            "should_not_reach_here"
+        }
+        assertNull(missingResult)
+        assertFalse("Missing account lookup must not create Keystore key", keyStore.containsAlias(alias))
+
+        val prefs = context.getSharedPreferences("glassmail.credentials.v1", Context.MODE_PRIVATE)
+        val staleBlob = Base64.encodeToString(ByteArray(48) { it.toByte() }, Base64.NO_WRAP)
+        prefs.edit().putString("credential.$accountId", staleBlob).commit()
+
+        val staleResult = credentialStore.withCredential(accountId) {
+            "should_not_reach_here"
+        }
+        assertNull(staleResult)
+        assertFalse("existingKey() lookup must not create Keystore key", keyStore.containsAlias(alias))
+    }
+
+    @Test
+    fun concurrentStoreAndWithCredentialSucceedWithoutKeystoreRace() = runBlocking {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "glassmail.app-password.v1"
+        if (keyStore.containsAlias(alias)) {
+            keyStore.deleteEntry(alias)
+        }
+        credentialStore.delete(accountId)
+
+        // Race multiple store() coroutines when the Keystore alias does not exist yet.
+        val initialStores = (0 until 8).map {
+            async(Dispatchers.IO) {
+                credentialStore.store(accountId, "init_secret".toCharArray())
+            }
+        }
+        initialStores.awaitAll()
+
+        val validPasswords = setOf("init_secret") + (0 until 12).map { "concurrent_secret_$it" }
+        val storeJobs = (0 until 12).map { index ->
+            async(Dispatchers.IO) {
+                credentialStore.store(accountId, "concurrent_secret_$index".toCharArray())
+            }
+        }
+        val readJobs = (0 until 12).map {
+            async(Dispatchers.IO) {
+                credentialStore.withCredential(accountId) { String(it) }
+            }
+        }
+        storeJobs.awaitAll()
+        val readResults = readJobs.awaitAll()
+
+        assertTrue(readResults.all { it != null && it in validPasswords })
+        val finalRead = credentialStore.withCredential(accountId) { String(it) }
+        assertNotNull(finalRead)
+        assertTrue(finalRead in validPasswords)
     }
 }

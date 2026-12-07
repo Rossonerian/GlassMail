@@ -34,6 +34,26 @@ class ReaderHtmlSanitizerTest {
     }
 
     @Test
+    fun `stripTrackingPixels preserves prose containing data colon substrings and strips unsafe data URIs across attribute forms`() {
+        val html = """
+            <p>See metadata:report and odata:etag</p>
+            <img src='data:image/png+xml,bad'>
+            <a href=data:text/html,bad>link</a>
+            <div style="background:url(data:image/svg+xml,bad)">styled</div>
+            <div style="background:url(data:image/png;base64,BBBB)">safe</div>
+        """.trimIndent()
+
+        val (cleaned, trackerCount) = stripTrackingPixels(html)
+
+        assertEquals(0, trackerCount)
+        assertTrue(cleaned.contains("<p>See metadata:report and odata:etag</p>"))
+        assertFalse(cleaned.contains("data:image/png+xml", ignoreCase = true))
+        assertFalse(cleaned.contains("data:text/html", ignoreCase = true))
+        assertFalse(cleaned.contains("data:image/svg+xml", ignoreCase = true))
+        assertTrue(cleaned.contains("data:image/png;base64,BBBB"))
+    }
+
+    @Test
     fun `shouldOpenMailNavigation requires main frame, user gesture, and non-redirect`() {
         assertTrue(shouldOpenMailNavigation(isForMainFrame = true, hasGesture = true, isRedirect = false))
         assertFalse(shouldOpenMailNavigation(isForMainFrame = false, hasGesture = true, isRedirect = false))

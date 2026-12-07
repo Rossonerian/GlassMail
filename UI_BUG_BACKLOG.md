@@ -4,8 +4,8 @@ Presentation defects are tracked separately from functional behavior. Cosmetic i
 
 | Status | Screen | Defect | Severity | Functional impact | Later action |
 |---|---|---|---:|---|---|
-| OPEN | Compose | Recipient inputs are plain delimited text rather than chips/autocomplete | MEDIUM | None for valid comma/semicolon addresses | Defer; recipient model is intentionally unchanged |
-| OPEN | Compose | Attachment rows remain compact metadata rows without thumbnails/progress | MEDIUM | Download/send controls remain usable | Consider richer preview later |
+| CODE_DONE | Compose | Recipient inputs are plain delimited text rather than chips/autocomplete | MEDIUM | None for valid comma/semicolon addresses | Chips implemented (vm model unchanged); autocomplete deferred (no address source in VM); device verification pending |
+| CODE_DONE | Compose | Attachment rows remain compact metadata rows without thumbnails/progress | MEDIUM | Download/send controls remain usable | Type icons + human-readable sizes implemented; thumbnails/progress deferred; device verification pending |
 | DEVICE_VERIFIED | Compose | IME could cover attachment/send controls | HIGH | Send or attachment actions could become unreachable with keyboard open | Keep regression coverage |
 | DEVICE_VERIFIED | Settings | Appearance/account controls read as large actions | HIGH | Settings hierarchy was harder to scan | Compact action rows verified on Pixel 9a |
 | DEVICE_VERIFIED | Inbox | Permanent row action strip made rows too tall | HIGH | Mail density and scanning suffered | Overflow menu verified on Pixel 9a |

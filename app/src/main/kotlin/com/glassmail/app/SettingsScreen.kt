@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glassmail.designsystem.GlassRadius
+import com.glassmail.designsystem.GlassMailPalette
 import com.glassmail.designsystem.GlassSpacing
 import com.glassmail.designsystem.glass.BackdropSource
 import com.glassmail.designsystem.glass.GlassPresets
@@ -129,14 +132,7 @@ fun SettingsScreen(
                 Text("Account", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(GlassRadius.card))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                        .padding(GlassSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(GlassSpacing.xxs),
-                ) {
+                SettingsSurfaceCard {
                     Text(
                         account?.email ?: "No account connected",
                         style = MaterialTheme.typography.titleMedium,
@@ -190,11 +186,7 @@ fun SettingsScreen(
                 }
             }
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassRadius.card))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).padding(GlassSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(GlassSpacing.xs),
-                ) {
+                SettingsSurfaceCard(spacing = GlassSpacing.xs) {
                     Text("Gmail storage", style = MaterialTheme.typography.titleSmall)
                     if (storageQuota == null) {
                         Text("Quota not available yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -253,10 +245,10 @@ fun SettingsScreen(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        Color(0xFF38BDF8),
-                                        Color(0xFF818CF8),
-                                        Color(0xFFC084FC),
-                                        Color(0xFFF472B6),
+                                        Color(0xFF7FC9C2),
+                                        Color(0xFF4E93A3),
+                                        Color(0xFF33647E),
+                                        Color(0xFF22405C),
                                     ),
                                 ),
                             ),
@@ -518,6 +510,32 @@ fun SettingsScreen(
                     Text("Cancel")
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun SettingsSurfaceCard(
+    spacing: androidx.compose.ui.unit.Dp = GlassSpacing.xxs,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val fill = if (isDark) GlassMailPalette.glassSurfaceFillDark else GlassMailPalette.glassSurfaceFillLight
+    GlassSurface(
+        material = GlassPresets.Card.copy(
+            tint = fill,
+            opacity = 0.78f,
+            rimLight = 0.36f,
+            specularIntensity = 0.42f,
+        ),
+        shape = RoundedCornerShape(GlassRadius.card),
+        backdropSampling = false,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(GlassSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            content = content,
         )
     }
 }

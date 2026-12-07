@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -76,17 +77,37 @@ class AppViewModel(
         InboxInputs(available, id, category, unified)
     }.flatMapLatest { input ->
             val ids = input.accounts.map { it.accountId }
+            val promosFlow = when {
+                input.category != MailCategory.PRIMARY -> flowOf(emptyList())
+                input.unified -> repository.observeUnifiedInbox(ids, MailCategory.PROMOTIONS).onStart { emit(emptyList()) }
+                input.accountId == null -> flowOf(emptyList())
+                else -> repository.observeInbox(input.accountId, MailCategory.PROMOTIONS).onStart { emit(emptyList()) }
+            }
             if (input.unified) combine(
                 repository.observeUnifiedInbox(ids, input.category),
                 repository.observeUnifiedCategoryUnreadCounts(ids),
-            ) { messages, unreadCounts -> InboxData(messages, unreadCounts) }
+                promosFlow,
+            ) { messages, unreadCounts, promos -> InboxData(messages, unreadCounts, promos) }
             else if (input.accountId == null) flowOf(InboxData())
             else combine(
                 repository.observeInbox(input.accountId, input.category),
                 repository.observeCategoryUnreadCounts(input.accountId),
-            ) { messages, unreadCounts -> InboxData(messages, unreadCounts) }
+                promosFlow,
+            ) { messages, unreadCounts, promos -> InboxData(messages, unreadCounts, promos) }
         }
     val inboxUiState: StateFlow<InboxUiState> = combine(accounts, accountId, selectedCategory, inboxData, _appearance.map { it.unifiedInbox }) { availableAccounts, selectedId, category, data, unified ->
+        val latestPromo = data.promotions.firstOrNull()
+        val promotionsSummary = if (category == MailCategory.PRIMARY && latestPromo != null) {
+            PromotionsSummary(
+                unreadCount = data.unreadByCategory[MailCategory.PROMOTIONS] ?: data.promotions.count { it.unread },
+                totalCount = data.promotions.size,
+                latestSender = latestPromo.sender,
+                latestSubject = latestPromo.subject,
+                latestPreview = latestPromo.preview,
+            )
+        } else {
+            null
+        }
         InboxUiState(
             account = if (unified) null else availableAccounts.firstOrNull { it.accountId == selectedId },
             accounts = availableAccounts,
@@ -94,6 +115,7 @@ class AppViewModel(
             messages = data.messages,
             selectedCategory = category,
             unreadByCategory = data.unreadByCategory,
+            promotionsSummary = promotionsSummary,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
@@ -387,11 +409,13 @@ data class InboxUiState(
     val messages: List<MailListItem> = emptyList(),
     val selectedCategory: String = MailCategory.PRIMARY,
     val unreadByCategory: Map<String, Int> = emptyMap(),
+    val promotionsSummary: PromotionsSummary? = null,
 )
 
 private data class InboxData(
     val messages: List<MailListItem> = emptyList(),
     val unreadByCategory: Map<String, Int> = emptyMap(),
+    val promotions: List<MailListItem> = emptyList(),
 )
 
 private data class InboxInputs(val accounts: List<MailAccount>, val accountId: String?, val category: String, val unified: Boolean)

@@ -593,7 +593,7 @@ internal class ImapCommandClient(private val connection: ImapCommandConnection) 
                 if (values.getOrNull(1)?.atomValue()?.equals("FETCH", true) != true) return@mapNotNull null
                 val fields = values.getOrNull(2)?.listValue().orEmpty()
                 val uid = fields.attribute("UID")?.atomValue()?.toLongOrNull() ?: return@mapNotNull null
-                val raw = fields.attribute("BODY[]")?.literalValue() ?: return@mapNotNull null
+                val raw = fields.attribute("BODY[]")?.bodyBytes() ?: return@mapNotNull null
                 parseRemoteDraft(uid, fields.attribute("INTERNALDATE")?.atomValue(), raw)
             }
     }

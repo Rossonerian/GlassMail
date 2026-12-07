@@ -28,13 +28,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Forward
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.outlined.ReplyAll
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,7 +60,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +70,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,6 +162,20 @@ fun ReaderScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { vm.threadMutation(messages.map { it.messageId }, "archive"); back() }) {
+                        Icon(Icons.Outlined.Archive, contentDescription = "Archive conversation")
+                    }
+                    IconButton(onClick = {
+                        vm.threadMutation(messages.map { it.messageId }, "star", desiredStarred = !messages.any { it.starred })
+                    }) {
+                        Icon(
+                            if (messages.any { it.starred }) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (messages.any { it.starred }) "Unstar conversation" else "Star conversation",
+                        )
+                    }
+                    IconButton(onClick = { vm.threadMutation(messages.map { it.messageId }, "delete"); back() }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete conversation")
+                    }
                     Box {
                         IconButton(onClick = { threadActionsOpen = true }) {
                             Icon(Icons.Outlined.MoreHoriz, contentDescription = "Conversation actions")
@@ -235,6 +253,21 @@ fun ReaderScreen(
             contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = GlassSpacing.md, bottom = if (account != null && state.selected != null && !collapsed) 110.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(GlassSpacing.md),
         ) {
+            if (messages.isEmpty()) {
+                item(key = "reader-empty") {
+                    Column(
+                        Modifier.fillParentMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(28.dp), tint = if (isDark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight)
+                        Spacer(Modifier.height(GlassSpacing.md))
+                        Text("Nothing to read", style = MaterialTheme.typography.titleMedium, color = if (isDark) GlassMailPalette.textSecondaryDark else GlassMailPalette.textSecondaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(GlassSpacing.xs))
+                        Text("Select a message from the inbox", style = MaterialTheme.typography.bodySmall, color = if (isDark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             items(
                 items = messages,
                 key = { it.messageId },
@@ -350,11 +383,22 @@ fun ReaderScreen(
                     // Message body with distraction-free typography and WCAG AAA contrast
                     val bodyContent = item.body ?: item.preview
                     if (bodyContent.isNotBlank() && item.html && item.body != null) {
-                        HtmlMessageBody(
-                            html = bodyContent,
-                            textColor = MaterialTheme.colorScheme.onSurface.toArgb(),
-                            modifier = Modifier.padding(vertical = GlassSpacing.xs),
-                        )
+                        val paper = if (isDark) GlassMailPalette.webViewReaderCardDark else GlassMailPalette.webViewReaderCardLight
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = GlassSpacing.xs)
+                                .clip(RoundedCornerShape(GlassRadius.card))
+                                .background(paper)
+                                .padding(GlassSpacing.base),
+                        ) {
+                            HtmlMessageBody(
+                                html = bodyContent,
+                                // The reader card stays warm paper in both themes, so keep a paper-safe ink color.
+                                textColor = GlassMailPalette.textPrimaryLight.toArgb(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     } else if (bodyContent.isNotBlank()) {
                         Text(
                             text = bodyContent,
@@ -519,13 +563,11 @@ private suspend fun runUnsubscribe(context: android.content.Context, header: Str
 }
 
 @Composable
-private fun HtmlMessageBody(
+internal fun HtmlMessageBody(
     html: String,
     textColor: Int,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    var measuredHeightDp by remember(html) { mutableIntStateOf(0) }
     val sanitized = remember(html) { stripTrackingPixels(html) }
     val documentKey = remember(html, textColor) { "$textColor:$html" }
     val document = remember(documentKey) {
@@ -546,10 +588,16 @@ private fun HtmlMessageBody(
     AndroidView(
         factory = { context ->
             WebView(context).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
                 settings.javaScriptEnabled = false
                 settings.blockNetworkLoads = true
-                settings.loadsImagesAutomatically = false
+                settings.loadsImagesAutomatically = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.domStorageEnabled = false
@@ -568,11 +616,20 @@ private fun HtmlMessageBody(
                         else android.webkit.WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                     }
 
+                    override fun onPageCommitVisible(view: WebView, url: String?) {
+                        view.requestLayout()
+                    }
+
                     override fun onPageFinished(view: WebView, url: String?) {
-                        view.evaluateJavascript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") { result ->
-                            val heightPx = result?.trim('"')?.toFloatOrNull()?.toInt() ?: return@evaluateJavascript
-                            measuredHeightDp = (heightPx / density.density).toInt().coerceIn(120, 12_000)
-                        }
+                        view.postVisualStateCallback(
+                            0L,
+                            object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) {
+                                    view.requestLayout()
+                                }
+                            },
+                        )
+                        view.requestLayout()
                     }
                 }
                 tag = documentKey
@@ -582,8 +639,8 @@ private fun HtmlMessageBody(
         update = { webView ->
             if (webView.tag != documentKey) {
                 webView.tag = documentKey
-                measuredHeightDp = 0
                 webView.loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
+                webView.requestLayout()
             }
         },
         onRelease = { v ->
@@ -594,21 +651,44 @@ private fun HtmlMessageBody(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .height((measuredHeightDp.takeIf { it > 0 } ?: 420).dp),
+            .heightIn(min = 120.dp, max = 12_000.dp),
     )
         if (sanitized.second > 0) {
-            Text(
-                "${sanitized.second} tracking pixel${if (sanitized.second == 1) "" else "s"} blocked · remote images stay disabled",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = GlassSpacing.xs),
-            )
+            Row(
+                modifier = Modifier
+                    .padding(top = GlassSpacing.xs)
+                    .clip(RoundedCornerShape(GlassRadius.chip))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                    .padding(horizontal = GlassSpacing.sm, vertical = GlassSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(GlassSpacing.xs),
+            ) {
+                Icon(
+                    Icons.Outlined.Security,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    "${sanitized.second} tracking pixel${if (sanitized.second == 1) "" else "s"} blocked · remote images stay disabled",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         }
     }
 }
 
 private val SAFE_INLINE_DATA_URI_REGEX =
     Regex("^data:image/(png|jpeg|jpg|gif|webp|bmp|avif)[;,]", RegexOption.IGNORE_CASE)
+private val CSS_DATA_URL_REGEX =
+    Regex("""url\(\s*(['"]?)\s*(data:[^)'"]*?)\s*\1\s*\)""", RegexOption.IGNORE_CASE)
+private val HTML_TAG_REGEX =
+    Regex("""<[^>]+>""")
+private val QUOTED_DATA_ATTR_REGEX =
+    Regex("""(=\s*)(['"])\s*(data:.*?)\2""", RegexOption.IGNORE_CASE)
+private val UNQUOTED_OR_INLINE_DATA_URI_REGEX =
+    Regex("""(?<![A-Za-z0-9_:-])data:[^"'\s>)]+""", RegexOption.IGNORE_CASE)
 
 internal fun shouldOpenMailNavigation(
     isForMainFrame: Boolean,
@@ -640,8 +720,21 @@ internal fun stripTrackingPixels(html: String): Pair<String, Int> {
     cleaned = Regex("<svg\\b[^>]*>[\\s\\S]*?</svg>", RegexOption.IGNORE_CASE).replace(cleaned, "")
     cleaned = Regex("<svg\\b[^>]*/>", RegexOption.IGNORE_CASE).replace(cleaned, "")
     cleaned = Regex("</?svg\\b[^>]*>", RegexOption.IGNORE_CASE).replace(cleaned, "")
-    cleaned = Regex("data:[^\"'\\s>]+", RegexOption.IGNORE_CASE).replace(cleaned) { match ->
-        if (isSafeInlineDataUri(match.value)) match.value else ""
+    cleaned = CSS_DATA_URL_REGEX.replace(cleaned) { match ->
+        val uri = match.groupValues[2]
+        if (isSafeInlineDataUri(uri)) match.value else "url()"
+    }
+    cleaned = HTML_TAG_REGEX.replace(cleaned) { tagMatch ->
+        var tag = QUOTED_DATA_ATTR_REGEX.replace(tagMatch.value) { attrMatch ->
+            val prefix = attrMatch.groupValues[1]
+            val quote = attrMatch.groupValues[2]
+            val uri = attrMatch.groupValues[3]
+            if (isSafeInlineDataUri(uri)) attrMatch.value else "$prefix$quote$quote"
+        }
+        tag = UNQUOTED_OR_INLINE_DATA_URI_REGEX.replace(tag) { dataMatch ->
+            if (isSafeInlineDataUri(dataMatch.value)) dataMatch.value else ""
+        }
+        tag
     }
     return cleaned to count
 }

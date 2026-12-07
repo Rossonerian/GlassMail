@@ -48,13 +48,13 @@ fun GlassMailTopCapsule(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = GlassSpacing.md, vertical = GlassSpacing.xs),
+            .padding(horizontal = GlassSpacing.md, vertical = 2.dp),
         shape = RoundedCornerShape(GlassRadius.card),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = GlassSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {

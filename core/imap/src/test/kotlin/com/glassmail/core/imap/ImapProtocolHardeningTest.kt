@@ -75,6 +75,19 @@ class ImapProtocolHardeningTest {
         assertEquals(listOf(10L, 20L), drafts.map { it.uid })
         assertEquals(listOf("Draft 1", "Draft 2"), drafts.map { it.subject })
 
+        val quotedDraftScript = Script(
+            Frame("* SEARCH 30"),
+            Frame("G0001 OK found"),
+            Frame("* 1 FETCH (UID 30 INTERNALDATE \"03-Jan-2026 00:00:00 +0000\" BODY[] \"Message-ID: <d30@glassmail.local>\r\nSubject: Quoted Draft\r\n\r\nQuoted draft body\")"),
+            Frame("G0002 OK fetched"),
+        )
+        val quotedDrafts = ImapCommandClient(quotedDraftScript).fetchDrafts(limit = 10)
+        assertEquals(1, quotedDrafts.size)
+        assertEquals(30L, quotedDrafts.single().uid)
+        assertEquals("d30", quotedDrafts.single().draftId)
+        assertEquals("Quoted Draft", quotedDrafts.single().subject)
+        assertEquals("Quoted draft body", quotedDrafts.single().body)
+
         val threadScript = Script(
             "* LIST (\\All) \"/\" \"[Gmail]/All Mail\"",
             "G0001 OK listed",

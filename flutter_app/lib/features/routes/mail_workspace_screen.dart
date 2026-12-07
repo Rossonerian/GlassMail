@@ -19,6 +19,8 @@ import '../../app/user_preferences.dart';
 import '../../app/workflow_store.dart';
 import '../../design/glass_mail_glass.dart';
 import '../../design/dock_visibility_controller.dart';
+import '../../design/glass_mail_theme.dart';
+import '../../design/glass_material.dart';
 import '../../design/liquid_glass_nav_bar.dart';
 import '../../platform/delayed_send_coordinator.dart';
 import '../../platform/mail_notifications.dart';
@@ -824,18 +826,44 @@ class _SearchRouteState extends State<_SearchRoute> {
     child: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'Search messages',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _GlassChromeSurface(
+                material: GlassPresets.search,
+                child: TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search messages',
+                    border: InputBorder.none,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  Chip(
+                    avatar: const Icon(Icons.account_tree_outlined, size: 16),
+                    label: Text(
+                      widget.unified
+                          ? 'All accounts'
+                          : (widget.account?.email ?? 'No account'),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  const Chip(
+                    avatar: Icon(Icons.offline_pin_outlined, size: 16),
+                    label: Text('On-device search'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -1383,44 +1411,112 @@ class _ReaderRouteState extends State<_ReaderRoute> {
           ],
           icon: const Icon(Icons.more_vert_rounded),
         ),
-        child: ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          itemCount: messages.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final message = messages[index];
-            final isFirst = index == 0;
-            final isLast = index == messages.length - 1;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isFirst)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-                    child: Text(
-                      message.subject,
-                      style: Theme.of(context).textTheme.headlineSmall,
+        child: Stack(
+          children: [
+            ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 64, 16, 104),
+              itemCount: messages.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final message = messages[index];
+                final isFirst = index == 0;
+                final isLast = index == messages.length - 1;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isFirst)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                        child: Text(
+                          message.subject,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ),
+                    _MessageCard(
+                      message: message,
+                      initiallyExpanded: isLast || message.unread,
+                      workflowStore: widget.workflowStore,
+                      repository: widget.repository,
+                      account: widget.account,
+                      sharingAttachments: _sharingAttachments,
+                      onShareAttachment: _shareAttachment,
+                      onLoadBody: _loading
+                          ? null
+                          : () => _loadBody(message.messageId),
+                      loading: _loading,
+                      onOpenLink: _confirmAndOpenLink,
+                      onPreviewLink: _confirmAndPreviewLink,
+                      previewingLink: _previewingLink,
                     ),
-                  ),
-                _MessageCard(
-                  message: message,
-                  initiallyExpanded: isLast || message.unread,
-                  workflowStore: widget.workflowStore,
-                  repository: widget.repository,
-                  account: widget.account,
-                  sharingAttachments: _sharingAttachments,
-                  onShareAttachment: _shareAttachment,
-                  onLoadBody: _loading
-                      ? null
-                      : () => _loadBody(message.messageId),
-                  loading: _loading,
-                  onOpenLink: _confirmAndOpenLink,
-                  onPreviewLink: _confirmAndPreviewLink,
-                  previewingLink: _previewingLink,
+                  ],
+                );
+              },
+            ),
+            Positioned(
+              top: 8,
+              right: 16,
+              child: _GlassChromeSurface(
+                material: GlassPresets.readerChrome,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: replyTarget.starred ? 'Unstar' : 'Star',
+                      onPressed: () => widget.repository.applyMutation(
+                        StarMutation(
+                          accountId: widget.account.accountId,
+                          messageId: replyTarget.messageId,
+                          mailboxId: widget.mailboxId,
+                          starred: !replyTarget.starred,
+                        ),
+                      ),
+                      icon: Icon(
+                        replyTarget.starred ? Icons.star : Icons.star_outline,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Archive',
+                      onPressed: () => _applyThreadAction(messages, 'archive'),
+                      icon: const Icon(Icons.archive_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete',
+                      onPressed: () => _applyThreadAction(messages, 'delete'),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
                 ),
-              ],
-            );
-          },
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 12,
+              child: _GlassChromeSurface(
+                material: GlassPresets.bottomBar,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () => widget.onReply(replyTarget),
+                        icon: const Icon(Icons.reply_rounded),
+                        label: const Text('Reply'),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () => widget.onReplyAll(replyTarget),
+                        icon: const Icon(Icons.reply_all_rounded),
+                        label: const Text('Reply all'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       );
     },
@@ -1465,6 +1561,10 @@ class _MessageCardState extends State<_MessageCard> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final paper = dark
+        ? GlassMailPalette.webViewReaderCardDark
+        : GlassMailPalette.webViewReaderCardLight;
     final senderProfile =
         widget.workflowStore.senderProfile(widget.message.sender) ??
         widget.message.sender;
@@ -1473,11 +1573,24 @@ class _MessageCardState extends State<_MessageCard> {
         .trim();
 
     return Card(
+      color: paper,
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+            surface: paper,
+            surfaceContainerLow: paper,
+            surfaceContainerHighest: paper,
+            onSurface: GlassMailPalette.textPrimaryLight,
+          ),
+          textTheme: Theme.of(context).textTheme.apply(
+            bodyColor: GlassMailPalette.textPrimaryLight,
+            displayColor: GlassMailPalette.textPrimaryLight,
+          ),
+          dividerColor: Colors.transparent,
+        ),
         child: ExpansionTile(
           initiallyExpanded: widget.initiallyExpanded,
           onExpansionChanged: (expanded) =>
@@ -1510,10 +1623,15 @@ class _MessageCardState extends State<_MessageCard> {
               : Text(snippet, maxLines: 1, overflow: TextOverflow.ellipsis),
           children: [
             if (widget.message.html)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: _SafetyNote(
-                  'HTML is shown as inert text. Images and remote page resources stay blocked. Link previews require a separate confirmation and contact only the public HTTPS destination.',
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Chip(
+                    avatar: Icon(Icons.shield_outlined, size: 17),
+                    label: Text('Remote content blocked'),
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
               ),
             _SafeMessageBody(
@@ -1937,128 +2055,154 @@ class _ComposeRouteState extends State<_ComposeRoute> {
             onPressed: _sending ? null : _scheduleSend,
             icon: const Icon(Icons.schedule_send_outlined),
           ),
-        IconButton(
-          tooltip: _sending ? 'Sending' : 'Send',
-          onPressed: _sending ? null : _send,
-          icon: const Icon(Icons.send_rounded),
-        ),
       ],
     ),
-    child: ListView(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+    child: Stack(
       children: [
-        Text(
-          'From  ${widget.account.email}',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-        if (widget.workflowStore.templates.isNotEmpty)
-          AnimatedBuilder(
-            animation: widget.workflowStore,
-            builder: (context, _) => PopupMenuButton<String>(
-              tooltip: 'Insert a saved template',
-              onSelected: (id) {
-                final template = widget.workflowStore.templates
-                    .where((item) => item.id == id)
-                    .firstOrNull;
-                if (template == null) return;
-                _subject.text = template.subject;
-                _body.text = template.body;
-                _scheduleSave();
-              },
-              itemBuilder: (_) => [
-                for (final template in widget.workflowStore.templates)
-                  PopupMenuItem(value: template.id, child: Text(template.name)),
-              ],
-              child: const ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.description_outlined),
-                title: Text('Insert template'),
-                trailing: Icon(Icons.expand_more),
-              ),
-            ),
-          ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
+        ListView(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 112),
           children: [
-            Expanded(
-              child: TextField(
-                controller: _to,
+            Text(
+              'From  ${widget.account.email}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            if (widget.workflowStore.templates.isNotEmpty)
+              AnimatedBuilder(
+                animation: widget.workflowStore,
+                builder: (context, _) => PopupMenuButton<String>(
+                  tooltip: 'Insert a saved template',
+                  onSelected: (id) {
+                    final template = widget.workflowStore.templates
+                        .where((item) => item.id == id)
+                        .firstOrNull;
+                    if (template == null) return;
+                    _subject.text = template.subject;
+                    _body.text = template.body;
+                    _scheduleSave();
+                  },
+                  itemBuilder: (_) => [
+                    for (final template in widget.workflowStore.templates)
+                      PopupMenuItem(
+                        value: template.id,
+                        child: Text(template.name),
+                      ),
+                  ],
+                  child: const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.description_outlined),
+                    title: Text('Insert template'),
+                    trailing: Icon(Icons.expand_more),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _to,
+                    onChanged: (_) => _scheduleSave(),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'To'),
+                  ),
+                ),
+                if (!_showCcBcc)
+                  TextButton(
+                    onPressed: () => setState(() => _showCcBcc = true),
+                    child: const Text('Cc/Bcc'),
+                  ),
+              ],
+            ),
+            if (_showCcBcc) ...[
+              TextField(
+                controller: _cc,
                 onChanged: (_) => _scheduleSave(),
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'To'),
+                decoration: const InputDecoration(labelText: 'Cc'),
+              ),
+              TextField(
+                controller: _bcc,
+                onChanged: (_) => _scheduleSave(),
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Bcc'),
+              ),
+            ],
+            TextField(
+              controller: _subject,
+              onChanged: (_) => _scheduleSave(),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Subject'),
+            ),
+            if (_attachments.isNotEmpty) ...[
+              Text(
+                '${_attachments.length} attachment${_attachments.length == 1 ? '' : 's'} · up to 18 MiB total',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              for (final attachment in _attachments)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.attach_file_rounded),
+                  title: Text(attachment.fileName),
+                  subtitle: Text(_formatBytes(attachment.sizeBytes)),
+                  trailing: IconButton(
+                    tooltip: 'Remove ${attachment.fileName}',
+                    onPressed: () => _removeAttachment(attachment),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 16),
+            TextField(
+              controller: _body,
+              onChanged: (_) => _scheduleSave(),
+              minLines: 10,
+              maxLines: null,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Write your message',
+                border: InputBorder.none,
               ),
             ),
-            if (!_showCcBcc)
-              TextButton(
-                onPressed: () => setState(() => _showCcBcc = true),
-                child: const Text('Cc/Bcc'),
-              ),
           ],
         ),
-        if (_showCcBcc) ...[
-          TextField(
-            controller: _cc,
-            onChanged: (_) => _scheduleSave(),
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Cc'),
-          ),
-          TextField(
-            controller: _bcc,
-            onChanged: (_) => _scheduleSave(),
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Bcc'),
-          ),
-        ],
-        TextField(
-          controller: _subject,
-          onChanged: (_) => _scheduleSave(),
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'Subject'),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: _addingAttachments ? null : _addAttachments,
-            icon: _addingAttachments
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.attach_file_rounded),
-            label: Text(_addingAttachments ? 'Adding…' : 'Add attachment'),
-          ),
-        ),
-        if (_attachments.isNotEmpty) ...[
-          Text(
-            '${_attachments.length} attachment${_attachments.length == 1 ? '' : 's'} · up to 18 MiB total',
-            style: Theme.of(context).textTheme.labelMedium,
-          ),
-          for (final attachment in _attachments)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.attach_file_rounded),
-              title: Text(attachment.fileName),
-              subtitle: Text(_formatBytes(attachment.sizeBytes)),
-              trailing: IconButton(
-                tooltip: 'Remove ${attachment.fileName}',
-                onPressed: () => _removeAttachment(attachment),
-                icon: const Icon(Icons.close_rounded),
-              ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 12,
+          child: _GlassChromeSurface(
+            material: GlassPresets.composeChrome,
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: _addingAttachments
+                      ? 'Adding attachment'
+                      : 'Add attachment',
+                  onPressed: _addingAttachments ? null : _addAttachments,
+                  icon: _addingAttachments
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.attach_file_rounded),
+                ),
+                const Spacer(),
+                if (widget.delayedSendCoordinator != null)
+                  IconButton(
+                    tooltip: 'Schedule send',
+                    onPressed: _sending ? null : _scheduleSend,
+                    icon: const Icon(Icons.schedule_send_outlined),
+                  ),
+                IconButton.filled(
+                  tooltip: _sending ? 'Sending' : 'Send',
+                  onPressed: _sending ? null : _send,
+                  icon: const Icon(Icons.send_rounded),
+                ),
+                const SizedBox(width: 8),
+              ],
             ),
-        ],
-        const SizedBox(height: 16),
-        TextField(
-          controller: _body,
-          onChanged: (_) => _scheduleSave(),
-          minLines: 10,
-          maxLines: null,
-          keyboardType: TextInputType.multiline,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            hintText: 'Write your message',
-            border: InputBorder.none,
           ),
         ),
       ],
@@ -2275,67 +2419,23 @@ class _SettingsRoute extends StatelessWidget {
           mailDockTotalHeight(context) + 24,
         ),
         children: [
-          Text('Appearance', style: Theme.of(context).textTheme.titleLarge),
-          DropdownButtonFormField<ThemeMode>(
-            initialValue: preferences.themeMode,
-            decoration: const InputDecoration(labelText: 'Color theme'),
-            isExpanded: true,
-            items: const [
-              DropdownMenuItem(value: ThemeMode.system, child: Text('System')),
-              DropdownMenuItem(value: ThemeMode.light, child: Text('Light')),
-              DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
-            ],
-            onChanged: (value) {
-              if (value != null) preferences.update(themeMode: value);
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<GlassMailTier>(
-            initialValue: preferences.glassTier,
-            decoration: const InputDecoration(labelText: 'Glass quality'),
-            isExpanded: true,
-            items: const [
-              DropdownMenuItem(
-                value: GlassMailTier.full,
-                child: Text('Full (Premium)'),
-              ),
-              DropdownMenuItem(
-                value: GlassMailTier.balanced,
-                child: Text('Balanced (Standard)'),
-              ),
-              DropdownMenuItem(
-                value: GlassMailTier.lite,
-                child: Text('Light (Minimal)'),
-              ),
-              DropdownMenuItem(
-                value: GlassMailTier.off,
-                child: Text('Off (Opaque)'),
-              ),
-            ],
-            onChanged: (value) {
-              if (value != null) preferences.update(glassTier: value);
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Reduce transparency'),
-            subtitle: const Text('Use opaque surfaces for glass effects'),
-            value: preferences.reduceTransparency,
-            onChanged: (value) => preferences.update(reduceTransparency: value),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Reduce motion'),
-            subtitle: const Text('Remove route and dock animation'),
-            value: preferences.reduceMotion,
-            onChanged: (value) => preferences.update(reduceMotion: value),
-          ),
-          const SizedBox(height: 20),
           Text('Accounts', style: Theme.of(context).textTheme.titleLarge),
           for (final account in accounts)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const CircleAvatar(child: Icon(Icons.mail_outline)),
+              leading: CircleAvatar(
+                backgroundColor:
+                    (account == accounts.first
+                            ? GlassMailPalette.interactiveAccentLight
+                            : GlassMailPalette.interactivePrimaryLight)
+                        .withValues(alpha: .14),
+                child: Icon(
+                  Icons.mail_outline,
+                  color: account == accounts.first
+                      ? GlassMailPalette.interactiveAccentLight
+                      : GlassMailPalette.interactivePrimaryLight,
+                ),
+              ),
               title: Text(account.email),
               subtitle: Text(account.syncState),
               trailing: PopupMenuButton<String>(
@@ -2386,8 +2486,8 @@ class _SettingsRoute extends StatelessWidget {
             icon: const Icon(Icons.add),
             label: const Text('Add Gmail account'),
           ),
+          const SizedBox(height: 20),
           if (accounts.isNotEmpty) ...[
-            const SizedBox(height: 28),
             Text('Drafts', style: Theme.of(context).textTheme.titleLarge),
             for (final account in accounts)
               ListTile(
@@ -2396,6 +2496,84 @@ class _SettingsRoute extends StatelessWidget {
                 subtitle: Text(account.email),
                 onTap: () => onOpenDrafts(account),
               ),
+            const SizedBox(height: 12),
+          ],
+          _TintedSettingsPanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Appearance',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                DropdownButtonFormField<ThemeMode>(
+                  initialValue: preferences.themeMode,
+                  decoration: const InputDecoration(labelText: 'Color theme'),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                      value: ThemeMode.system,
+                      child: Text('System'),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.light,
+                      child: Text('Light'),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.dark,
+                      child: Text('Dark'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) preferences.update(themeMode: value);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<GlassMailTier>(
+                  initialValue: preferences.glassTier,
+                  decoration: const InputDecoration(labelText: 'Glass quality'),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                      value: GlassMailTier.full,
+                      child: Text('Full (Premium)'),
+                    ),
+                    DropdownMenuItem(
+                      value: GlassMailTier.balanced,
+                      child: Text('Balanced (Standard)'),
+                    ),
+                    DropdownMenuItem(
+                      value: GlassMailTier.lite,
+                      child: Text('Light (Minimal)'),
+                    ),
+                    DropdownMenuItem(
+                      value: GlassMailTier.off,
+                      child: Text('Off (Opaque)'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) preferences.update(glassTier: value);
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reduce transparency'),
+                  subtitle: const Text('Use opaque surfaces for glass effects'),
+                  value: preferences.reduceTransparency,
+                  onChanged: (value) =>
+                      preferences.update(reduceTransparency: value),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reduce motion'),
+                  subtitle: const Text('Remove route and dock animation'),
+                  value: preferences.reduceMotion,
+                  onChanged: (value) => preferences.update(reduceMotion: value),
+                ),
+              ],
+            ),
+          ),
+          if (accounts.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
               'Data and storage',
@@ -3321,9 +3499,9 @@ class _AccountCacheSettings extends StatelessWidget {
     stream: repository.observeCacheSettings(account.accountId),
     builder: (context, snapshot) {
       final settings = snapshot.data ?? const MailCacheSettings();
-      return Card(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        child: Padding(
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: _TintedSettingsPanel(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3583,6 +3761,117 @@ class _RouteScaffold extends StatelessWidget {
     ),
     body: SafeArea(top: false, child: child),
   );
+}
+
+/// Frosted glass is reserved for floating controls. Static message and settings
+/// surfaces use `_TintedSettingsPanel` and never sample a backdrop.
+class _GlassChromeSurface extends StatelessWidget {
+  const _GlassChromeSurface({required this.material, required this.child});
+
+  final GlassMaterial material;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fill = dark
+        ? GlassMailPalette.glassSurfaceFillDark
+        : GlassMailPalette.glassSurfaceFillLight;
+    final specular = dark
+        ? GlassMailPalette.glassSpecularTopRimDark
+        : (material.specularTopRim ??
+              GlassMailPalette.glassSpecularTopRimLight);
+    final rim = dark
+        ? GlassMailPalette.glassRimTintDark
+        : (material.rimTint ?? GlassMailPalette.glassRimTintLight);
+    final noBlur =
+        MailGlassAccessibility.reduceTransparencyOf(context) ||
+        MailGlassAccessibility.tierOf(context) == GlassMailTier.off ||
+        MediaQuery.highContrastOf(context);
+    final radius = BorderRadius.circular(material.cornerRadius);
+    final contents = child;
+    final glass = noBlur
+        ? DecoratedBox(
+            decoration: BoxDecoration(color: fill.withValues(alpha: .92)),
+            child: contents,
+          )
+        : GlassMailGlass(
+            material: material.copyWith(
+              tint: fill,
+              specularTopRim: specular,
+              rimTint: rim,
+            ),
+            child: contents,
+          );
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: rim.withValues(alpha: .12),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            glass,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(color: specular.withValues(alpha: .62)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opaque semantic surface for static cards; this does not use live blur.
+class _TintedSettingsPanel extends StatelessWidget {
+  const _TintedSettingsPanel({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(20);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark
+            ? GlassMailPalette.glassSurfaceFillDark
+            : GlassMailPalette.glassSurfaceFillLight,
+        borderRadius: radius,
+        border: Border.all(
+          color:
+              (dark
+                      ? GlassMailPalette.glassRimTintDark
+                      : GlassMailPalette.glassRimTintLight)
+                  .withValues(alpha: .36),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
 }
 
 class _EmptyState extends StatelessWidget {

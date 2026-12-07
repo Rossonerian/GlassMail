@@ -2,6 +2,7 @@ package com.glassmail.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.automirrored.outlined.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
 import com.glassmail.designsystem.GlassRadius
 import com.glassmail.designsystem.glass.GlassPresets
 import com.glassmail.designsystem.glass.GlassQuality
@@ -121,7 +126,15 @@ fun CommandPalette(
                     ),
                 )
                 Text("Commands (${filtered.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                LazyColumn(Modifier.heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (filtered.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 140.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Outlined.SearchOff, contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f))
+                            Text("No matching commands", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Try a different keyword", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else LazyColumn(Modifier.heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(filtered, key = { it.id }) { command ->
                         Row(
                             Modifier.fillMaxWidth()
@@ -155,7 +168,12 @@ fun CommandPalette(
                                     )
                                 }
                             }
-                            Text(if (command.enabled) "›" else "—", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f))
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (command.enabled) .72f else .3f),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }

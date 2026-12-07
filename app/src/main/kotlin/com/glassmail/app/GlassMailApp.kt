@@ -98,6 +98,7 @@ import com.glassmail.designsystem.AmbientCanvas
 import com.glassmail.designsystem.GlassMailPalette
 import com.glassmail.designsystem.GlassMailTheme
 import com.glassmail.designsystem.MorphingDock
+import com.glassmail.domain.mail.MailCategory
 import com.glassmail.domain.mail.MailListItem
 import com.glassmail.domain.mail.MailMutation
 import com.glassmail.domain.mail.MailRepository
@@ -140,7 +141,10 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
     val notificationId by notificationMessageId.collectAsStateWithLifecycle()
     val route = currentRoute?.destination?.route
     LaunchedEffect(route) {
-        if (route != ROUTE_INBOX) inboxSearchExpanded = false
+        if (route != ROUTE_INBOX) {
+            inboxSearchExpanded = false
+            dockCollapseState.floatValue = 0f
+        }
     }
     val dark = when (appearance.theme) {
         ThemeChoice.DARK -> true
@@ -263,6 +267,7 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                 else -> null
             }
             if (dockSelectedIndex != null) {
+                val inboxUiState by vm.inboxUiState.collectAsStateWithLifecycle()
                 MorphingDock(
                     selectedIndex = dockSelectedIndex,
                     quality = appearance.glassQuality,
@@ -282,6 +287,7 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                     collapseFraction = { if (route == ROUTE_INBOX) dockCollapseState.floatValue else 0f },
                     backdropSource = rootBackdrop,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    inboxBadgeCount = inboxUiState.unreadByCategory[MailCategory.PRIMARY] ?: 0,
                 )
             }
             if (paletteOpen) {

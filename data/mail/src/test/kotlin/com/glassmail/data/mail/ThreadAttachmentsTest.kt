@@ -1,16 +1,22 @@
 package com.glassmail.data.mail
 
 import com.glassmail.core.database.AccountDao
+import com.glassmail.core.database.AccountEntity
 import com.glassmail.core.database.AttachmentEntity
 import com.glassmail.core.database.CacheConfigDao
 import com.glassmail.core.database.DownloadState
 import com.glassmail.core.database.GlassMailDatabase
 import com.glassmail.core.database.MailDao
+import com.glassmail.core.database.MailboxMessageEntity
 import com.glassmail.core.database.MessageDetailRow
 import com.glassmail.core.database.PendingMutationDao
+import com.glassmail.core.database.SyncDao
 import com.glassmail.core.imap.GmailImapClient
+import com.glassmail.core.imap.ImapException
 import com.glassmail.core.security.CredentialStore
 import com.glassmail.domain.mail.MailAttachment
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -27,6 +33,7 @@ class ThreadAttachmentsTest {
     private val mailDao = mockk<MailDao>()
     private val cacheConfigDao = mockk<CacheConfigDao>()
     private val pendingMutationDao = mockk<PendingMutationDao>()
+    private val syncDao = mockk<SyncDao>()
     private val imapClient = mockk<GmailImapClient>()
     private val credentials = object : CredentialStore {
         override suspend fun store(accountId: String, credential: CharArray) = Unit
@@ -40,12 +47,15 @@ class ThreadAttachmentsTest {
         every { database.mailDao() } returns mailDao
         every { database.cacheConfigDao() } returns cacheConfigDao
         every { database.pendingMutationDao() } returns pendingMutationDao
+        every { database.syncDao() } returns syncDao
+        coEvery { syncDao.deleteCheckpoint(any()) } returns Unit
     }
 
-    private fun newRepository() = ImapMailRepository(
+    private fun newRepository(onMutationsQueued: (String, Long) -> Unit = { _, _ -> }) = ImapMailRepository(
         database = database,
         credentialStore = credentials,
         imapClient = imapClient,
+        onMutationsQueued = onMutationsQueued,
     )
 
     @Test
@@ -120,5 +130,34 @@ class ThreadAttachmentsTest {
 
         assertTrue(messages.isEmpty())
         verify(exactly = 0) { mailDao.observeAttachmentsForMessages(any()) }
+    }
+
+    @Test
+    fun `loadMessageBody deletes checkpoint schedules mutation flush and fails on UidValidityChanged`() = runTest {
+        val accountId = "account1"
+        val mailboxId = "$accountId:INBOX"
+        val messageId = "gmail:$accountId:msg1"
+        val queuedCalls = mutableListOf<Pair<String, Long>>()
+
+        coEvery { mailDao.bodyDownloadState(messageId) } returns DownloadState.NOT_FETCHED
+        coEvery { mailDao.membershipsForMessage(messageId) } returns listOf(
+            MailboxMessageEntity(mailboxId, 42L, messageId, "", "INBOX"),
+        )
+        coEvery { accountDao.account(accountId) } returns AccountEntity(accountId, "me@example.com", 1_000L, "READY")
+        coEvery { mailDao.mailboxUidValidity(mailboxId) } returns 10L
+        coEvery { imapClient.fetchMessageBody("me@example.com", any(), "INBOX", 42L, 10L) } throws
+            ImapException.UidValidityChanged(expected = 10L, actual = 20L)
+
+        val result = newRepository { acct, delay -> queuedCalls.add(acct to delay) }
+            .loadMessageBody(messageId)
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue(error is ImapException.UidValidityChanged)
+        assertEquals(10L, (error as ImapException.UidValidityChanged).expected)
+        assertEquals(20L, error.actual)
+        coVerify(exactly = 1) { syncDao.deleteCheckpoint(mailboxId) }
+        assertEquals(listOf(accountId to 0L), queuedCalls)
+        coVerify(exactly = 0) { mailDao.updateMessageBody(any(), any(), any(), any(), any()) }
     }
 }

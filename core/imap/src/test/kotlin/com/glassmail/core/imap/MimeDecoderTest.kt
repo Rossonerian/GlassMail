@@ -2,6 +2,7 @@ package com.glassmail.core.imap
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -157,20 +158,24 @@ class MimeDecoderTest {
         val depth = 40
         val sb = StringBuilder()
         for (i in 1..depth) {
-            sb.append("Content-Type: multipart/mixed; boundary=\"b$i\"\r\n\r\n--b$i\r\n")
+            val b = "b${"%02d".format(i)}"
+            sb.append("Content-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n--$b\r\n")
         }
         sb.append("Content-Type: text/plain; charset=utf-8\r\n\r\nDeep body\r\n")
         for (i in depth downTo 1) {
-            sb.append("--b$i--\r\n")
+            val b = "b${"%02d".format(i)}"
+            sb.append("--$b--\r\n")
         }
         val bytes = sb.toString().toByteArray(StandardCharsets.UTF_8)
 
         val javaMailParsed = MimeDecoder.parseRfc822(bytes)
         assertNotNull(javaMailParsed)
+        assertNull(javaMailParsed.plainText)
 
         val legacyMethod = MimeDecoder::class.java.getDeclaredMethod("parseRfc822Legacy", ByteArray::class.java)
         legacyMethod.isAccessible = true
         val legacyParsed = legacyMethod.invoke(MimeDecoder, bytes) as ParsedMessageBody
         assertNotNull(legacyParsed)
+        assertNull(legacyParsed.plainText)
     }
 }
