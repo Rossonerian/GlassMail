@@ -36,3 +36,12 @@
 
 ## Rules
 - AGENTS.md standing rule: Go models think/author cards/review; local-worker executes mechanical labor; escalate non-trivial to Go immediately. Max 2 leased cloud workers. Verification before Done: observed checks only.
+
+## FINAL RESULTS (2026-12-07)
+- Branch main, HEAD e168f92 (ahead of origin/main by 15; PUSH BLOCKED by tool policy — user must run: git push origin main).
+- Commits: 37579c3 feat(ui) Porcelain & Ink overhaul (37 files) + e168f92 fix(ui) KeyboardArrowRight.
+- Observed verification: ./gradlew :app:assembleDebug BUILD SUCCESSFUL (APK 60,582,098 bytes); :app:testDebugUnitTest 51 tests, 0 failures, 0 errors, 0 skipped (7 suites).
+- Build env required: JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home, ANDROID_HOME=/opt/homebrew/share/android-commandlinetools, -Porg.gradle.java.installations.paths=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home.
+- Delivered: unified Porcelain & Ink tokens (10 ramps + 40 semantic tokens, AA-checked), Roboto typography, recipient chips (48dp remove, case-insensitive dedupe, flush on Send/Back), attachment type icons + sizes, palette no-results + auto-mirrored KeyboardArrowRight, reader empty state, inbox error banner (all bar states), AccountMarker 48dp, muted status/star/gradient hex, QA fixes (textMutedLight 5F6877).
+- Deferred: recipient autocomplete (needs address-source API in VM/data layer), attachment thumbnails/progress, chip-logic extraction + unit tests, Ramp boundary tests, InsertDriveFile automirrored deprecation warning (ComposeScreen:376), device verification of all CODE_DONE items on Pixel 9a.
+- Lessons: Go workers exhaust steps on read-heavy cards → zero-read verbatim cards authored by team-lead; local-worker reliable for 1-2 op cards, hallucinated one multi-op success and one append (overwrote file) → always disk-verify; AutoMirrored.Outlined.ChevronRight does not exist (use KeyboardArrowRight).
