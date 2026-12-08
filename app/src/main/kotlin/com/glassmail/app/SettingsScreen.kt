@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Science
@@ -68,7 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glassmail.designsystem.GlassRadius
-import com.glassmail.designsystem.GlassMailPalette
+import com.glassmail.designsystem.LocalGlassPalette
 import com.glassmail.designsystem.GlassSpacing
 import com.glassmail.designsystem.glass.BackdropSource
 import com.glassmail.designsystem.glass.GlassPresets
@@ -209,6 +210,11 @@ fun SettingsScreen(
             item {
                 ChoiceSection("Theme Mode", ThemeChoice.entries, appearance.theme) { choice ->
                     vm.updateAppearance { it.copy(theme = choice) }
+                }
+            }
+            item {
+                PaletteSection(appearance.palette) { choice ->
+                    vm.updateAppearance { it.copy(palette = choice) }
                 }
             }
             item {
@@ -520,7 +526,7 @@ private fun SettingsSurfaceCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (isDark) GlassMailPalette.glassSurfaceFillDark else GlassMailPalette.glassSurfaceFillLight
+    val fill = if (isDark) LocalGlassPalette.current.glassSurfaceFillDark else LocalGlassPalette.current.glassSurfaceFillLight
     GlassSurface(
         material = GlassPresets.Card.copy(
             tint = fill,
@@ -658,3 +664,41 @@ fun SettingsActionRow(
 
 private fun prettyChoice(value: Any?): String =
     value.toString().lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+@Composable
+private fun PaletteSection(selected: PaletteChoice, onChoice: (PaletteChoice) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GlassSpacing.xxs)) {
+        Text("Color Palette", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        PaletteChoice.entries.forEach { choice ->
+            val preset = when (choice) {
+                PaletteChoice.DYNAMIC -> null
+                PaletteChoice.BOTANICAL -> com.glassmail.designsystem.GlassPalettes.Botanical
+                PaletteChoice.MIDNIGHT -> com.glassmail.designsystem.GlassPalettes.Midnight
+                PaletteChoice.WARMPAPER -> com.glassmail.designsystem.GlassPalettes.WarmPaper
+                PaletteChoice.PORCELAIN -> com.glassmail.designsystem.GlassPalettes.PorcelainInk
+            }
+            val swatchA = preset?.interactivePrimaryLight ?: MaterialTheme.colorScheme.primary
+            val swatchB = preset?.canvasDark ?: MaterialTheme.colorScheme.inverseSurface
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onChoice(choice) }.padding(horizontal = GlassSpacing.sm, vertical = GlassSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(swatchA))
+                Spacer(Modifier.width(GlassSpacing.xs))
+                Box(Modifier.size(20.dp).clip(CircleShape).background(swatchB))
+                Spacer(Modifier.width(GlassSpacing.md))
+                Text(
+                    when (choice) {
+                        PaletteChoice.PORCELAIN -> "Porcelain & Ink"
+                        PaletteChoice.BOTANICAL -> "Botanical"
+                        PaletteChoice.MIDNIGHT -> "Midnight"
+                        PaletteChoice.WARMPAPER -> "Warm Paper"
+                        PaletteChoice.DYNAMIC -> "Material You (wallpaper)"
+                    },
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (selected == choice) Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}

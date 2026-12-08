@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -172,50 +173,60 @@ object GlassMotion {
 fun GlassMailTheme(
     dark: Boolean = isSystemInDarkTheme(),
     ambient: AmbientPalette = GlassMailPalette.Priority,
+    palette: GlassPalette = GlassPalettes.PorcelainInk,
     content: @Composable () -> Unit,
 ) {
     val scheme = if (dark) darkColorScheme(
-        primary = GlassMailPalette.darkPrimary[700],
-        onPrimary = GlassMailPalette.darkPrimary[100],
-        primaryContainer = GlassMailPalette.darkPrimary[300],
-        onPrimaryContainer = GlassMailPalette.darkPrimary[900],
-        secondary = GlassMailPalette.darkSecondary[700],
-        onSecondary = GlassMailPalette.darkSecondary[100],
-        secondaryContainer = GlassMailPalette.darkSecondary[200],
-        onSecondaryContainer = GlassMailPalette.darkSecondary[950],
-        background = GlassMailPalette.darkBackground[50],
-        onBackground = GlassMailPalette.darkText[950],
-        surface = GlassMailPalette.darkBackground[50],
-        onSurface = GlassMailPalette.darkText[950],
-        surfaceVariant = GlassMailPalette.darkBackground[100],
-        onSurfaceVariant = GlassMailPalette.darkText[800],
-        outline = GlassMailPalette.darkBackground[300],
-        outlineVariant = GlassMailPalette.darkBackground[200],
+        primary = palette.interactivePrimaryDark,
+        onPrimary = palette.onInteractivePrimaryDark,
+        primaryContainer = palette.activeChipFillDark,
+        onPrimaryContainer = palette.activeChipTextDark,
+        secondary = palette.interactiveAccentDark,
+        onSecondary = palette.onInteractivePrimaryDark,
+        secondaryContainer = palette.activeChipFillDark,
+        onSecondaryContainer = palette.activeChipTextDark,
+        background = palette.canvasDark,
+        onBackground = palette.textPrimaryDark,
+        surface = palette.canvasDark,
+        onSurface = palette.textPrimaryDark,
+        surfaceVariant = palette.glassSurfaceElevatedDark,
+        onSurfaceVariant = palette.textSecondaryDark,
+        outline = palette.rowDividerDark,
+        outlineVariant = palette.rowDividerDark,
         error = Color(0xFFFFB4AB),
     ) else lightColorScheme(
-        primary = GlassMailPalette.lightPrimary[700],
-        onPrimary = GlassMailPalette.lightPrimary[50],
-        primaryContainer = GlassMailPalette.lightSecondary[200],
-        onPrimaryContainer = GlassMailPalette.lightText[950],
-        secondary = GlassMailPalette.lightSecondary[700],
-        onSecondary = GlassMailPalette.lightSecondary[50],
-        secondaryContainer = GlassMailPalette.lightSecondary[100],
-        onSecondaryContainer = GlassMailPalette.lightText[950],
-        background = GlassMailPalette.lightBackground[50],
-        onBackground = GlassMailPalette.lightText[950],
-        surface = GlassMailPalette.lightBackground[100],
-        onSurface = GlassMailPalette.lightText[950],
-        surfaceVariant = GlassMailPalette.lightBackground[200],
-        onSurfaceVariant = GlassMailPalette.lightText[800],
-        outline = GlassMailPalette.lightBackground[400],
-        outlineVariant = GlassMailPalette.lightBackground[300],
+        primary = palette.interactivePrimaryLight,
+        onPrimary = palette.onInteractivePrimaryLight,
+        primaryContainer = palette.activeChipFillLight,
+        onPrimaryContainer = palette.activeChipTextLight,
+        secondary = palette.interactiveAccentLight,
+        onSecondary = palette.onInteractivePrimaryLight,
+        secondaryContainer = palette.activeChipFillLight,
+        onSecondaryContainer = palette.activeChipTextLight,
+        background = palette.canvasLight,
+        onBackground = palette.textPrimaryLight,
+        surface = palette.canvasLight,
+        onSurface = palette.textPrimaryLight,
+        surfaceVariant = palette.glassSurfaceElevatedLight,
+        onSurfaceVariant = palette.textSecondaryLight,
+        outline = palette.rowDividerLight,
+        outlineVariant = palette.rowDividerLight,
         error = Color(0xFFB3261E),
     )
-    MaterialTheme(colorScheme = scheme, typography = GlassMailTypography, content = content)
+    MaterialTheme(colorScheme = scheme, typography = GlassMailTypography) {
+        CompositionLocalProvider(LocalGlassPalette provides palette) {
+            content()
+        }
+    }
 }
 
 @Composable
-fun AmbientCanvas(ambient: AmbientPalette, dark: Boolean, content: @Composable () -> Unit) {
+fun AmbientCanvas(
+    ambient: AmbientPalette,
+    dark: Boolean,
+    palette: GlassPalette = GlassPalettes.PorcelainInk,
+    content: @Composable () -> Unit,
+) {
     val first by androidx.compose.animation.animateColorAsState(
         ambient.first.copy(alpha = if (dark) .12f else .08f),
         tween(GlassMotion.Chroma),
@@ -229,7 +240,7 @@ fun AmbientCanvas(ambient: AmbientPalette, dark: Boolean, content: @Composable (
     Box(
         Modifier
             .fillMaxSize()
-            .background(if (dark) GlassMailPalette.DarkBase else GlassMailPalette.LightBase)
+            .background(if (dark) palette.canvasDark else palette.canvasLight)
             .background(
                 Brush.radialGradient(
                     listOf(first, Color.Transparent),

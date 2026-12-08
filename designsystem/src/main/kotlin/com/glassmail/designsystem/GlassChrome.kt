@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassmail.designsystem.LocalGlassPalette
 import com.glassmail.designsystem.glass.BackdropSource
 import com.glassmail.designsystem.glass.GlassPresets
 import com.glassmail.designsystem.glass.GlassQuality
@@ -126,11 +127,11 @@ fun GlassMailTopBar(
     val corner = if (compact) 28.dp else 24.dp
     val shape = RoundedCornerShape(corner)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.35f
-    val fill = if (dark) GlassMailPalette.glassSurfaceFillDark else GlassMailPalette.glassSurfaceFillLight
-    val rim = if (dark) GlassMailPalette.glassSpecularTopRimDark else GlassMailPalette.glassSpecularTopRimLight
-    val tint = if (dark) GlassMailPalette.glassRimTintDark else GlassMailPalette.glassRimTintLight
-    val primaryText = if (dark) GlassMailPalette.textPrimaryDark else GlassMailPalette.textPrimaryLight
-    val secondaryText = if (dark) GlassMailPalette.textSecondaryDark else GlassMailPalette.textSecondaryLight
+    val fill = if (dark) LocalGlassPalette.current.glassSurfaceFillDark else LocalGlassPalette.current.glassSurfaceFillLight
+    val rim = if (dark) LocalGlassPalette.current.glassSpecularTopRimDark else LocalGlassPalette.current.glassSpecularTopRimLight
+    val tint = if (dark) LocalGlassPalette.current.glassRimTintDark else LocalGlassPalette.current.glassRimTintLight
+    val primaryText = if (dark) LocalGlassPalette.current.textPrimaryDark else LocalGlassPalette.current.textPrimaryLight
+    val secondaryText = if (dark) LocalGlassPalette.current.textSecondaryDark else LocalGlassPalette.current.textSecondaryLight
 
     Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.TopCenter) {
         GlassSurface(
@@ -163,7 +164,7 @@ fun GlassMailTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (dark) GlassMailPalette.interactiveAccentDark else GlassMailPalette.interactiveAccentLight))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (dark) LocalGlassPalette.current.interactiveAccentDark else LocalGlassPalette.current.interactiveAccentLight))
                         Text(state.activeMailbox, color = primaryText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         state.accountFilter?.let { AccountMarker(it, dark, state.onAccountMenu) }
                         Spacer(Modifier.weight(1f))
@@ -262,7 +263,7 @@ private fun StatusDot(status: String?, dark: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(if (status == "IDLE" || status == null) Color(0xFF3E8E6E) else Color(0xFFC2893B)))
         if (!status.isNullOrBlank() && status != "IDLE") {
-            Text(status, color = if (dark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight, style = MaterialTheme.typography.labelSmall)
+            Text(status, color = if (dark) LocalGlassPalette.current.textMutedDark else LocalGlassPalette.current.textMutedLight, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -270,10 +271,10 @@ private fun StatusDot(status: String?, dark: Boolean) {
 @Composable
 private fun AccountMarker(account: String, dark: Boolean, onClick: () -> Unit) {
     val fill = when {
-        account == "1" && dark -> GlassMailPalette.interactiveAccentDark
-        account == "1" -> GlassMailPalette.interactiveAccentLight
-        dark -> GlassMailPalette.interactivePrimaryDark
-        else -> GlassMailPalette.interactivePrimaryLight
+        account == "1" && dark -> LocalGlassPalette.current.interactiveAccentDark
+        account == "1" -> LocalGlassPalette.current.interactiveAccentLight
+        dark -> LocalGlassPalette.current.interactivePrimaryDark
+        else -> LocalGlassPalette.current.interactivePrimaryLight
     }
     Box(
         Modifier

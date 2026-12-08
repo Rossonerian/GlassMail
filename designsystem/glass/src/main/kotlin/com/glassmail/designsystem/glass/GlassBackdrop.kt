@@ -24,6 +24,14 @@ class BackdropSource(
 ) {
     private val offsetState = mutableStateOf(providerOffsetInWindow)
     private val recordedFrameCount = AtomicLong(0)
+    private val frozenState = mutableStateOf(false)
+
+    /** When true, providers reuse the last recorded frame instead of re-recording (scroll freeze). */
+    val frozen: Boolean get() = frozenState.value
+
+    fun setFrozen(value: Boolean) {
+        if (frozenState.value != value) frozenState.value = value
+    }
 
     val providerOffsetInWindow: Offset get() = offsetState.value
 
@@ -74,9 +82,13 @@ fun BackdropProvider(
                 backdrop.updateProviderOffset(Offset(bounds.left, bounds.top))
             }
             .drawWithContent {
-                layer.record { this@drawWithContent.drawContent() }
-                backdrop.recordFrame()
-                drawLayer(layer)
+                if (backdrop.frozen) {
+                    drawLayer(layer)
+                } else {
+                    layer.record { this@drawWithContent.drawContent() }
+                    backdrop.recordFrame()
+                    drawLayer(layer)
+                }
             },
     ) {
         CompositionLocalProvider(

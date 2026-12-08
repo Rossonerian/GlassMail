@@ -502,7 +502,7 @@ object MimeDecoder {
     }
 
     fun generateSnippet(text: String, maxLength: Int = 160): String {
-        val singleLine = text.replace(Regex("\\s+"), " ").trim()
+        val singleLine = text.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("\\s+"), " ").trim()
         if (singleLine.length <= maxLength) return singleLine
         val truncated = singleLine.take(maxLength)
         val lastSpace = truncated.lastIndexOf(' ')

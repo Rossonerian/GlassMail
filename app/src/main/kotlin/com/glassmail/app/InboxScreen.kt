@@ -290,6 +290,9 @@ fun InboxScreen(
                 )
             }
             else -> {
+                val scrollBackdrop = com.glassmail.designsystem.glass.LocalBackdropSource.current
+                val scrollFrozen = activeListState.isScrollInProgress
+                androidx.compose.runtime.LaunchedEffect(scrollFrozen) { scrollBackdrop.setFrozen(scrollFrozen) }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -298,7 +301,16 @@ fun InboxScreen(
                     contentPadding = PaddingValues(
                         start = GlassSpacing.md,
                         end = GlassSpacing.md,
-                        top = 320.dp,
+                        top = androidx.compose.animation.core.animateDpAsState(
+                            targetValue = when {
+                                searchExpanded -> 84.dp
+                                selectedThreadIds.isNotEmpty() -> 84.dp
+                                barState == InboxBarState.COLLAPSED -> 72.dp
+                                else -> 320.dp
+                            },
+                            animationSpec = androidx.compose.animation.core.tween(240),
+                            label = "inboxListTopPad",
+                        ).value,
                         bottom = 128.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -473,6 +485,7 @@ fun InboxScreen(
                                 Text(
                                     text = if (state.unifiedInbox) "✉" else (selectedAccount?.email?.firstOrNull() ?: 'G').uppercase(),
                                     style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             DropdownMenu(expanded = accountMenuOpen, onDismissRequest = { accountMenuOpen = false }) {
@@ -492,13 +505,13 @@ fun InboxScreen(
                                 )
                             }
                         }
-                        Text(selectedAccount?.email ?: "No account", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(selectedAccount?.email ?: "No account", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
                         IconButton(onClick = vm::refresh, enabled = !isSyncing) {
                             if (isSyncing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.Refresh, contentDescription = "Sync mailbox")
+                            else Icon(Icons.Outlined.Refresh, contentDescription = "Sync mailbox", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = openPalette) {
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Open command palette")
+                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Open command palette", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     LazyRow(

@@ -792,8 +792,8 @@ internal class ImapCommandClient(private val connection: ImapCommandConnection) 
             "UNSTAR" -> "UID STORE ${mutation.uid} -FLAGS.SILENT (\\Flagged)"
             "DELETE" -> "UID STORE ${mutation.uid} +X-GM-LABELS.SILENT (\\Trash)"
             "ARCHIVE" -> "UID STORE ${mutation.uid} -X-GM-LABELS.SILENT (\\Inbox)"
-            "ADD_LABEL" -> "UID STORE ${mutation.uid} +X-GM-LABELS.SILENT (${quote(mutation.payload ?: throw ImapException.Protocol("Missing label"))})"
-            "REMOVE_LABEL" -> "UID STORE ${mutation.uid} -X-GM-LABELS.SILENT (${quote(mutation.payload ?: throw ImapException.Protocol("Missing label"))})"
+            "ADD_LABEL" -> "UID STORE ${mutation.uid} +X-GM-LABELS.SILENT (${quote(encodeImapUtf7(mutation.payload ?: throw ImapException.Protocol("Missing label")))})"
+            "REMOVE_LABEL" -> "UID STORE ${mutation.uid} -X-GM-LABELS.SILENT (${quote(encodeImapUtf7(mutation.payload ?: throw ImapException.Protocol("Missing label")))})"
             else -> throw ImapException.Protocol("Unsupported pending mutation")
         }
         execute(command)
@@ -863,7 +863,7 @@ internal object GmailFetchMapper {
             flags = fields.attribute("FLAGS")?.listValue().orEmpty().mapNotNull { it.atomValue() }.toSet(),
             gmailMessageId = fields.attribute("X-GM-MSGID")?.atomValue(),
             gmailThreadId = fields.attribute("X-GM-THRID")?.atomValue(),
-            labels = fields.attribute("X-GM-LABELS")?.listValue().orEmpty().mapNotNull { it.atomValue() }.toSet(),
+            labels = fields.attribute("X-GM-LABELS")?.listValue().orEmpty().mapNotNull { it.atomValue() }.map(::decodeImapUtf7).toSet(),
             subject = decodedSubject,
             sender = senderFormatted,
             sentAtEpochMillis = ImapDates.header(envelope.getOrNull(0)?.atomValue())
@@ -958,3 +958,47 @@ private fun List<ImapValue>.uidResponse(name: String): String? = getOrNull(1)?.l
     .takeIf { getOrNull(0)?.atomValue()?.equals("OK", ignoreCase = true) == true }
     ?.attribute(name)
     ?.atomValue()
+
+private fun decodeImapUtf7(raw: String): String {
+    if ('&' !in raw) return raw
+    val out = StringBuilder()
+    var i = 0
+    while (i < raw.length) {
+        val c = raw[i]
+        if (c != '&') { out.append(c); i++; continue }
+        val end = raw.indexOf('-', i + 1)
+        if (end < 0) { out.append(raw.substring(i)); break }
+        val seg = raw.substring(i + 1, end)
+        if (seg.isEmpty()) { out.append('&'); i = end + 1; continue }
+        val b64 = seg.replace(',', '/')
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(b64) }.getOrNull()
+        if (bytes == null) { out.append(raw.substring(i, end + 1)); i = end + 1; continue }
+        var j = 0
+        while (j + 1 < bytes.size) {
+            out.append(((bytes[j].toInt() and 0xFF) shl 8 or (bytes[j + 1].toInt() and 0xFF)).toChar())
+            j += 2
+        }
+        i = end + 1
+    }
+    return out.toString()
+}
+
+private fun encodeImapUtf7(text: String): String {
+    val out = StringBuilder()
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c.code in 0x20..0x7e && c != '&') { out.append(c); i++; continue }
+        if (c == '&') { out.append("&-"); i++; continue }
+        val start = i
+        while (i < text.length && !(text[i].code in 0x20..0x7e && text[i] != '&')) i++
+        val chunk = text.substring(start, i)
+        val bytes = ByteArray(chunk.length * 2)
+        chunk.forEachIndexed { idx, ch ->
+            bytes[idx * 2] = (ch.code shr 8).toByte()
+            bytes[idx * 2 + 1] = (ch.code and 0xFF).toByte()
+        }
+        out.append('&').append(java.util.Base64.getEncoder().withoutPadding().encodeToString(bytes).replace('/', ',')).append('-')
+    }
+    return out.toString()
+}

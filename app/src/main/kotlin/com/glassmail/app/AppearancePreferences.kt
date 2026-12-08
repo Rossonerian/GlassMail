@@ -5,10 +5,12 @@ import com.glassmail.designsystem.glass.GlassQuality
 import com.glassmail.designsystem.glass.resolveGlassQuality
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
+enum class PaletteChoice { PORCELAIN, BOTANICAL, MIDNIGHT, WARMPAPER, DYNAMIC }
 enum class SwipeAction { MARK_READ, ARCHIVE, DELETE, STAR }
 
 data class AppearanceSettings(
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    val palette: PaletteChoice = PaletteChoice.PORCELAIN,
     val glassQuality: GlassQuality = GlassQuality.BALANCED,
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
@@ -27,6 +29,7 @@ class AppearancePreferences(context: Context) {
 
     fun read(): AppearanceSettings = AppearanceSettings(
         theme = runCatching { ThemeChoice.valueOf(preferences.getString(KEY_THEME, ThemeChoice.SYSTEM.name)!!) }.getOrDefault(ThemeChoice.SYSTEM),
+        palette = runCatching { PaletteChoice.valueOf(preferences.getString(KEY_PALETTE, PaletteChoice.PORCELAIN.name)!!) }.getOrDefault(PaletteChoice.PORCELAIN),
         glassQuality = resolveGlassQuality(preferences.getString(KEY_QUALITY, GlassQuality.BALANCED.name).let { stored ->
             when (stored) {
                 "AUTOMATIC" -> GlassQuality.BALANCED
@@ -52,6 +55,7 @@ class AppearancePreferences(context: Context) {
     fun write(settings: AppearanceSettings) {
         val editor = preferences.edit()
             .putString(KEY_THEME, settings.theme.name)
+            .putString(KEY_PALETTE, settings.palette.name)
             .putString(KEY_QUALITY, settings.glassQuality.name)
             .putBoolean(KEY_REDUCE_TRANSPARENCY, settings.reduceTransparency)
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
@@ -71,6 +75,7 @@ class AppearancePreferences(context: Context) {
 
     private companion object {
         const val KEY_THEME = "theme"
+        const val KEY_PALETTE = "palette"
         const val KEY_QUALITY = "glass_quality"
         const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
         const val KEY_REDUCE_MOTION = "reduce_motion"

@@ -80,7 +80,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.glassmail.designsystem.GlassMailPalette
+import com.glassmail.designsystem.LocalGlassPalette
 import com.glassmail.designsystem.GlassRadius
 import com.glassmail.designsystem.GlassSpacing
 import com.glassmail.designsystem.glass.GlassPresets
@@ -113,6 +113,9 @@ fun ReaderScreen(
 
     val state by vm.readerUiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val readerBackdrop = com.glassmail.designsystem.glass.LocalBackdropSource.current
+    val readerScrolling = listState.isScrollInProgress
+    LaunchedEffect(readerScrolling) { readerBackdrop.setFrozen(readerScrolling) }
     val messages = state.thread.ifEmpty { listOfNotNull(state.selected) }.map { message ->
         state.selected?.takeIf { it.messageId == message.messageId } ?: message
     }
@@ -146,7 +149,7 @@ fun ReaderScreen(
         ThemeChoice.LIGHT -> false
         ThemeChoice.SYSTEM -> isSystemInDarkTheme()
     }
-    val neutral = if (isDark) GlassMailPalette.DarkBase else GlassMailPalette.LightBase
+    val neutral = if (isDark) LocalGlassPalette.current.canvasDark else LocalGlassPalette.current.canvasLight
     val chroma = lerp(neutral, readerTint, decay * 0.08f)
 
     Scaffold(
@@ -260,11 +263,11 @@ fun ReaderScreen(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(28.dp), tint = if (isDark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight)
+                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(28.dp), tint = if (isDark) LocalGlassPalette.current.textMutedDark else LocalGlassPalette.current.textMutedLight)
                         Spacer(Modifier.height(GlassSpacing.md))
-                        Text("Nothing to read", style = MaterialTheme.typography.titleMedium, color = if (isDark) GlassMailPalette.textSecondaryDark else GlassMailPalette.textSecondaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Nothing to read", style = MaterialTheme.typography.titleMedium, color = if (isDark) LocalGlassPalette.current.textSecondaryDark else LocalGlassPalette.current.textSecondaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(GlassSpacing.xs))
-                        Text("Select a message from the inbox", style = MaterialTheme.typography.bodySmall, color = if (isDark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Select a message from the inbox", style = MaterialTheme.typography.bodySmall, color = if (isDark) LocalGlassPalette.current.textMutedDark else LocalGlassPalette.current.textMutedLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -383,7 +386,7 @@ fun ReaderScreen(
                     // Message body with distraction-free typography and WCAG AAA contrast
                     val bodyContent = item.body ?: item.preview
                     if (bodyContent.isNotBlank() && item.html && item.body != null) {
-                        val paper = if (isDark) GlassMailPalette.webViewReaderCardDark else GlassMailPalette.webViewReaderCardLight
+                        val paper = if (isDark) LocalGlassPalette.current.webViewReaderCardDark else LocalGlassPalette.current.webViewReaderCardLight
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -395,7 +398,7 @@ fun ReaderScreen(
                             HtmlMessageBody(
                                 html = bodyContent,
                                 // The reader card stays warm paper in both themes, so keep a paper-safe ink color.
-                                textColor = GlassMailPalette.textPrimaryLight.toArgb(),
+                                textColor = LocalGlassPalette.current.textPrimaryLight.toArgb(),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

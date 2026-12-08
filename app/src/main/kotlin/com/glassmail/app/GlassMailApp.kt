@@ -173,7 +173,14 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
     androidx.compose.runtime.LaunchedEffect(notificationId, accounts.isNotEmpty()) {
         notificationId?.takeIf { accounts.isNotEmpty() }?.let { navController.navigate("$ROUTE_READER/$it") }
     }
-    GlassMailTheme(dark = dark, ambient = ambient) {
+    val palette = when (appearance.palette) {
+        PaletteChoice.DYNAMIC -> com.glassmail.designsystem.GlassPalettes.dynamic(androidx.compose.ui.platform.LocalContext.current, dark)
+        PaletteChoice.BOTANICAL -> com.glassmail.designsystem.GlassPalettes.Botanical
+        PaletteChoice.MIDNIGHT -> com.glassmail.designsystem.GlassPalettes.Midnight
+        PaletteChoice.WARMPAPER -> com.glassmail.designsystem.GlassPalettes.WarmPaper
+        PaletteChoice.PORCELAIN -> com.glassmail.designsystem.GlassPalettes.PorcelainInk
+    }
+    GlassMailTheme(dark = dark, ambient = ambient, palette = palette) {
     val view = LocalView.current
     SideEffect {
         (view.context as? Activity)?.window?.let { window ->
@@ -184,7 +191,7 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassPreferences provides GlassPreferences(appearance.reduceTransparency, appearance.reduceMotion)) {
-    AmbientCanvas(ambient, dark = dark) {
+    AmbientCanvas(ambient, dark = dark, palette = palette) {
         val rootBackdrop = rememberGlassBackdrop()
         androidx.compose.runtime.CompositionLocalProvider(
             LocalBackdropSource provides rootBackdrop,

@@ -55,7 +55,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import com.glassmail.designsystem.GlassRadius
 import com.glassmail.designsystem.GlassSpacing
-import com.glassmail.designsystem.GlassMailPalette
+import com.glassmail.designsystem.LocalGlassPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,8 +125,8 @@ fun ComposeRoute(
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val sendFill = if (isDarkTheme) GlassMailPalette.interactivePrimaryDark else GlassMailPalette.interactivePrimaryLight
-    val sendContent = if (isDarkTheme) GlassMailPalette.onInteractivePrimaryDark else GlassMailPalette.onInteractivePrimaryLight
+    val sendFill = if (isDarkTheme) LocalGlassPalette.current.interactivePrimaryDark else LocalGlassPalette.current.interactivePrimaryLight
+    val sendContent = if (isDarkTheme) LocalGlassPalette.current.onInteractivePrimaryDark else LocalGlassPalette.current.onInteractivePrimaryLight
     val draft = state.draft
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val attachments = uris.mapNotNull { uri ->

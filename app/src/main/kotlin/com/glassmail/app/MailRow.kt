@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glassmail.designsystem.GlassRadius
-import com.glassmail.designsystem.GlassMailPalette
+import com.glassmail.designsystem.LocalGlassPalette
 import com.glassmail.designsystem.GlassSpacing
 import com.glassmail.designsystem.glass.GlassPresets
 import com.glassmail.designsystem.glass.GlassSurface
@@ -106,9 +106,9 @@ fun MailRow(
         GlassSurface(
             material = GlassPresets.Card.copy(
                 tint = if (row.unread) {
-                    if (isDark) GlassMailPalette.rowSurfaceUnreadDark else GlassMailPalette.rowSurfaceUnreadLight
+                    if (isDark) LocalGlassPalette.current.rowSurfaceUnreadDark else LocalGlassPalette.current.rowSurfaceUnreadLight
                 } else {
-                    if (isDark) GlassMailPalette.rowSurfaceReadDark else GlassMailPalette.rowSurfaceReadLight
+                    if (isDark) LocalGlassPalette.current.rowSurfaceReadDark else LocalGlassPalette.current.rowSurfaceReadLight
                 },
             ),
             modifier = modifier.fillMaxWidth(),
@@ -147,10 +147,10 @@ private fun MailRowContent(
         ThemeChoice.LIGHT -> false
         ThemeChoice.SYSTEM -> isSystemInDarkTheme()
     }
-    val textPrimary = if (isDark) GlassMailPalette.textPrimaryDark else GlassMailPalette.textPrimaryLight
-    val textSecondary = if (isDark) GlassMailPalette.textSecondaryDark else GlassMailPalette.textSecondaryLight
-    val textMuted = if (isDark) GlassMailPalette.textMutedDark else GlassMailPalette.textMutedLight
-    val interactiveAccent = if (isDark) GlassMailPalette.interactiveAccentDark else GlassMailPalette.interactiveAccentLight
+    val textPrimary = if (isDark) LocalGlassPalette.current.textPrimaryDark else LocalGlassPalette.current.textPrimaryLight
+    val textSecondary = if (isDark) LocalGlassPalette.current.textSecondaryDark else LocalGlassPalette.current.textSecondaryLight
+    val textMuted = if (isDark) LocalGlassPalette.current.textMutedDark else LocalGlassPalette.current.textMutedLight
+    val interactiveAccent = if (isDark) LocalGlassPalette.current.interactiveAccentDark else LocalGlassPalette.current.interactiveAccentLight
     val timestamp = remember(row.sentAtEpochMillis) { timeLabel(row.sentAtEpochMillis) }
     val displayName = remember(row.sender) { parseSenderDisplayName(row.sender) }
     val senderBadge = remember(row.messageId, row.category, row.hasAttachment, row.subject, row.sender) {
@@ -267,7 +267,7 @@ private fun MailRowContent(
                     )
                     if (row.messageCount > 1) {
                         Text(
-                            text = "${row.messageCount} messages · ${row.participantCount} participants",
+                            text = "${row.messageCount} ${if (row.messageCount == 1) "message" else "messages"} · ${row.participantCount} ${if (row.participantCount == 1) "participant" else "participants"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
