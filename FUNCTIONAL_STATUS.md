@@ -27,7 +27,7 @@ Canonical v1 application: **Native Kotlin** (`com.glassmail.app`, `versionName "
 
 - **Live Gmail acceptance (UNVERIFIED)**: Real Gmail IMAP/SMTP delivery, Sent APPEND, remote Drafts replacement/import, RFC 8058 one-click unsubscribe, IMAP quota responses, live `UIDVALIDITY` resets, IDLE delivery timing, reconnect behavior, and two-account live operation have not been executed (blocked on dedicated test credentials).
 - **Device WebView sizing/rendering (`INT-4`, UNVERIFIED)**: Dynamic WebView height measurement (`onPageFinished` / `evaluateJavascript` under `javaScriptEnabled = false`), HTML rendering fidelity, layout/rotation, and process-death recovery have not been verified on physical hardware.
-- **Pixel 9a connected/instrumented tests (UNVERIFIED)**: On-device instrumented test suites (`:core:security:connectedDebugAndroidTest`, `:core:database:connectedCheck`, `:sync:connectedCheck`), Room 8→9→10 migrations on an existing user database, large-mailbox cache eviction, and Macrobenchmark performance are pending device QA.
+- **Pixel 9a device tests (verified 2026-12-30)**: 49 tests passed for the database, migrations 1 to 11, Keystore, sync scheduling, the message view, and layout in light mode, with large text, and at tablet width. Large live mailboxes and performance are still unverified.
 - **Reproducible build review (UNVERIFIED)**: F-Droid reproducible build verification has not been run.
 
 See `MANUAL_TEST.md` for the planned v1 phone and live-Gmail verification sequence.

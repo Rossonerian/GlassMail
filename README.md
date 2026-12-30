@@ -1,46 +1,112 @@
+<div align="center">
+
+<img src="app/src/main/res/drawable-nodpi/glerio_logo.png" alt="GlassMail logo" width="112">
+
 # GlassMail
 
-GlassMail is a local-first Android email client for Gmail. Native Kotlin (`com.glassmail.app`, v1.0.0, Android SDK 34–35) is the canonical v1 application; `flutter_app/` remains experimental. It uses IMAP over TLS for mailbox sync and SMTP with STARTTLS for outgoing mail. Mail metadata, message bodies, drafts, and attachment cache are stored in a local Room database; account credentials are held by Android Keystore.
+**A private, local-first Gmail client for Android, with a liquid glass interface.**
 
-## v1 feature set & hardening
+[![Android checks](https://github.com/Rossonerian/GlassMail/actions/workflows/android.yml/badge.svg)](https://github.com/Rossonerian/GlassMail/actions/workflows/android.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
+![Android 14 or newer](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin 2.0](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)
 
-- **Inbox & multi-message reader**: Threaded inbox with Gmail categories, offline full-text search, expandable thread reader with per-message attachments and labels, and Reader archive/delete back navigation with archive undo.
-- **Swipe actions, drafts & send reliability**: Configurable short and long swipe actions, configurable 5/10/15/30-second undo-send window, serialized send/autosave/undo handling in `ComposeViewModel`, bounded remote draft sync retries (max 5 transport attempts), Sent-folder filing, and post-SMTP cancellation protection.
-- **Transport, protocol & credential security**: TLS 1.2/1.3 floor with RFC 2818 hostname verification on both IMAP (TLS) and SMTP (`STARTTLS`), SMTP CR/LF/NUL header-injection rejection, unified cancellable IMAP connections, multi-line `SEARCH` and unsolicited `FETCH` handling, `1.MIME` fallback, `UIDVALIDITY` guards, RFC 2231 / split-UTF-8 RFC 2047 / single-pass HTML entity decoding with bounded MIME depth, and `AndroidKeystoreCredentialStore` concurrency locking, `Dispatchers.IO` offloading, corruption handling, and `CharArray`/`ByteArray` zeroing without heap `String` copies.
-- **Restricted HTML WebView**: JavaScript, network loads, remote images, file/content access, and DOM storage are disabled, with CSP (`base-uri 'none'; form-action 'none';`), `<meta>`/`<svg>`/non-allowlisted `data:` URI stripping, a 6 MiB inline `cid:` expansion cap, WebView disposal cleanup, and blocking of zero-click, subframe, and redirect navigations (explicit user-tapped main-frame links open externally).
-- **Sync, memory & debug gating**: IMAP IDLE foreground service with Android 15 `dataSync` `onTimeout` handling and 15-minute WorkManager fallback, per-account cache caps and offline cached attachment reads with path confinement, restricted RAM mode with `onTrimMemory`/`onLowMemory` trimming, up to two accounts with a unified inbox, RFC 8058 / `mailto:` unsubscribe, and `BuildConfig.DEBUG`-gated fixture seeding and Optical Lab UI (hidden in release builds).
+[Features](#features) · [Get started](#get-started) · [Privacy](#privacy-and-security) · [Architecture](#architecture) · [Contributing](#contributing)
 
-The app does not include analytics or telemetry. Mail and credentials are sent only to the configured mail provider for sync and delivery. See [Privacy Policy](PRIVACY.md), [Functional Status](FUNCTIONAL_STATUS.md), and [Third-party notices](THIRD_PARTY_NOTICES.md).
+</div>
 
-## Build
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" alt="Inbox with category tabs and a floating glass dock" width="23%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" alt="Conversation reader" width="23%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" alt="Inbox filter sheet" width="23%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" alt="Settings" width="23%">
+</p>
+<p align="center"><sub>Pixel 9a, showing the made-up mailbox included in debug builds.</sub></p>
 
-Requirements: Android SDK 35 and JDK 17.
+GlassMail talks directly to Gmail over IMAP and SMTP. There is no GlassMail server, account, or analytics. Your mail is stored on your phone, so you can read and search it offline.
+
+> [!NOTE]
+> GlassMail is in active development and has no stable release yet. Sending and syncing with a live Gmail account have not been fully verified. See [Functional status](FUNCTIONAL_STATUS.md).
+
+## Features
+
+- **Conversations:** threaded inbox with Gmail categories and a unified view for up to two accounts
+- **Offline search:** full-text search over the mail stored on your phone
+- **Swipe actions:** four configurable gestures, with Undo for archive and delete
+- **Undo send:** a delay of 5, 10, 15, or 30 seconds before a message leaves
+- **Safe drafts:** saved as you type and synced to Gmail Drafts
+- **Unsubscribe:** leave supported mailing lists from the message, after a confirmation
+- **Your look:** light and dark themes, color palettes, and options to reduce transparency and motion
+- **Large screens:** inbox and message side by side
+
+## Get started
+
+### Requirements
+
+- A device with Android 14 or newer
+- JDK 17 and Android SDK 35
+- A Gmail account with 2-Step Verification and a [Google App Password](https://support.google.com/accounts/answer/185833)
+
+### Build and install
 
 ```bash
-./gradlew :app:assembleDebug
+git clone https://github.com/Rossonerian/GlassMail.git
+cd GlassMail
+./gradlew :app:installDebug
 ```
 
-The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. To install on a connected device, run `./gradlew :app:installDebug`. Release builds use R8 (`versionCode 10000`, `versionName "1.0.0"`); distribution signing must be configured by the release owner via `GLASSMAIL_RELEASE_*` environment variables / Gradle properties (`GLASSMAIL_REQUIRE_RELEASE_SIGNING=true` enforces failure if absent) and is intentionally not checked into this repository.
+Set `ANDROID_HOME` to your Android SDK folder and connect a device with USB debugging on. To build the APK without installing it, run `./gradlew :app:assembleDebug`; the file is written to `app/build/outputs/apk/debug/`.
 
-## Flutter migration host (experimental)
+The installed app is currently labeled **glerio**.
 
-The parallel experimental Flutter host is in `flutter_app/`. It uses a separate `com.glassmail.dev.glassmail` development identity and starts with an empty local cache. It does not import existing Room data or credentials; keep the Kotlin app as the canonical v1 reference. See the [Flutter port matrix](docs/flutter/PORT_MATRIX.md) and [migration decisions](docs/flutter/DECISIONS.md) if working on the experimental track, or `flutter_app/README.md` for build instructions.
+### Try it without an account
 
-## Gmail setup
+On the first screen of a debug build, tap **Use 100-message debug mailbox**. It fills the app with made-up mail. For development with real mail, use a dedicated test account.
 
-Connect a Gmail address with a Google App Password. App Passwords require two-step verification on the Google account. Credentials are not included in this repository or written to application logs. Use a dedicated test account during manual validation.
+## Privacy and security
 
-## Manual validation & verification status
+- **No middleman:** mail and credentials go only to Gmail. Unsubscribing contacts the mailing list, and only when you ask.
+- **Protected password:** your App Password is encrypted with a key held in Android Keystore.
+- **Encrypted connections:** TLS 1.2 or newer, with host name checks, for both IMAP and SMTP.
+- **Locked-down reader:** scripts, remote images, and network requests are blocked in messages.
+- **No backups:** app data is excluded from Android cloud backup and device transfer.
 
-See [MANUAL_TEST.md](MANUAL_TEST.md) for the planned device workflow and [FUNCTIONAL_STATUS.md](FUNCTIONAL_STATUS.md) for the full implementation vs. verification matrix.
+The local mail database relies on Android's app sandbox and is not separately encrypted.
 
-Currently **unverified / pending device and live QA**:
-- Live Gmail acceptance (real Gmail IMAP/SMTP send/receive, Sent APPEND, remote Drafts sync, one-click unsubscribe, quota responses, IDLE push timing/reconnect, and two-account live operation).
-- Device WebView sizing/rendering (`INT-4`), physical glass rendering, rotation, and process-death recovery on hardware.
-- Pixel 9a connected/instrumented test suites (`:core:security:connectedDebugAndroidTest`, `:core:database:connectedCheck`, `:sync:connectedCheck`) and Macrobenchmark runs.
+Read the [Privacy policy](PRIVACY.md) and [Security design](Security.md). To report a vulnerability, follow the [Security policy](.github/SECURITY.md).
 
-No live Gmail, Pixel 9a instrumented, or device performance results are claimed until executed against a dedicated account and attached device.
+## Architecture
+
+GlassMail is written in Kotlin with Jetpack Compose. The Room database is the single source of truth: the interface reads from it, and sync writes to it.
+
+| Module | Purpose |
+|---|---|
+| `app` | Screens, navigation, and view models |
+| `designsystem` | Theme, dock, and glass rendering |
+| `domain/mail` | Mail models and repository contracts |
+| `data/mail` | Repositories that connect storage and network |
+| `core` | Database, IMAP and SMTP, credential storage, and shared models |
+| `sync` | Background sync with WorkManager and IMAP IDLE |
+| `benchmark` | Startup and scrolling benchmarks |
+
+Learn more in [Architecture](Architecture.md), [Sync](Sync.md), and [Glass rendering](GlassRendering.md). An experimental Flutter version lives in [`flutter_app`](flutter_app/README.md).
+
+## Testing
+
+```bash
+./gradlew test lintDebug
+```
+
+Device tests and manual checks are described in [Testing](Testing.md) and the [manual test plan](MANUAL_TEST.md).
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome. Start with the [contributing guide](CONTRIBUTING.md), and see the [changelog](CHANGELOG.md) for recent work.
+
+Please remove personal mail, addresses, and passwords from anything you post.
 
 ## License
 
-GlassMail is distributed under the Apache License 2.0. See [LICENSE](LICENSE).
+GlassMail is available under the [Apache License 2.0](LICENSE). Bundled components are listed in [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+GlassMail is an independent project and is not affiliated with Google. Gmail and Android are trademarks of Google LLC.

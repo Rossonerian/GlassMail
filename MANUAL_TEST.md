@@ -1,49 +1,95 @@
-# Manual testing
+# Manual test checklist
 
-This is the planned v1 phone verification run. No device test has been performed as part of implementation.
+Work through part A with the made-up mailbox. It needs no account and cannot send mail. Use part B only with a dedicated Gmail test account.
 
-## A. Synthetic mailbox — no Gmail required
+To report a problem, give the item number, what happened, and a screenshot if it helps. For example: "A14: Undo appeared, but the message did not come back."
 
-1. Build with a full JDK: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew --max-workers=2 --no-parallel --priority=low :app:assembleDebug`.
-2. Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-3. Launch GlassMail and tap **Use 100-message debug mailbox**.
-4. Confirm the Room-backed Inbox appears; open a thread/message.
-5. Toggle star and read state using the row controls.
-6. Archive a message and confirm it leaves Inbox immediately.
-7. Use Search to find sender, subject, or fixture preview text.
-8. Open Settings and use the 10/100/1,000/10,000 fixture controls.
-9. Force-stop: `adb shell am force-stop com.glassmail.app`; relaunch and confirm fixture persistence.
-10. Enable airplane mode and repeat star/read/archive; local state should remain responsive.
-11. Seed 10,000 messages, continuously scroll the Inbox, and watch for visual stalls.
-12. In Settings switch LIQUID, BLUR, and TRANSPARENT and inspect the glass preview and touch targets.
-13. Verify Theme (System/Light/Dark), Reduce Transparency, and Reduce Motion survive force-stop and relaunch. Open the command palette from the `⌘` action and execute Inbox, Search, Settings, and Refresh; in Reader verify real message actions appear.
-14. Clear/reseed the dataset before trying another size.
-15. Tap Compose, enter a controlled test recipient, subject, and body, leave and reopen the saved draft from the command palette, then Send only with a dedicated Gmail test account. Verify delivery before testing Reply, Reply all, or Forward.
-16. Check that a thread row shows message and participant counts, and that Primary/Social/Promotions/Updates/Forums filter consistently with unread badges.
-17. Use Settings to configure each short/long swipe action. Confirm short and long drags invoke the selected action and that an archive snackbar restores the full thread when Undo is tapped.
-18. Open an HTML fixture or test message. Confirm remote images stay blocked, links do not navigate, and tiny image tags show a tracker count.
-19. Change offline body and attachment limits, then reopen Settings and confirm the choices persist.
-20. Rotate the phone, background/reopen the app, and force-stop/relaunch while a draft is open. Draft text should be recovered from Room.
+## A. Made-up mailbox
 
-## B. Gmail — dedicated test account only
+If the setup screen appears, tap **Use 100-message debug mailbox**. The mailbox has no password, so a "password is missing" notice is expected.
 
-1. Create/use a dedicated Gmail test account; enable 2-Step Verification and create an App Password.
-2. Never put the App Password in a shell command, source file, screenshot, or log.
-3. Enter the Gmail address and App Password in setup.
-4. Confirm initial sync fetches a bounded UID page; restart and refresh repeatedly to progress history.
-5. Force-stop during a later page and relaunch; the durable checkpoint should continue from the next UID range.
-6. Compare read/star/archive actions against Gmail after reconnecting.
-7. Test airplane mode, then reconnect; pending local mutations should remain visible until acknowledged.
-8. Test process kill/relaunch after local actions and after a failed network request.
-9. Exercise UIDVALIDITY/mutation behavior only with a disposable mailbox; this needs live-server validation.
-10. Troubleshoot with sanitized logs: `adb logcat | rg 'GlassMail|AndroidRuntime'`. Never share credentials or full message bodies.
-11. Compose a test message with the default 10-second window. Confirm the countdown appears, tap Undo, and verify no mail arrives. Send again and verify both delivery and a Sent-folder copy after the delay.
-12. Save and edit a draft. Confirm it appears in Gmail Drafts with updated content, then edit it in Gmail and run Sync now to confirm the app imports the newer remote content.
-13. Use a disposable mailing list with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Tap Unsubscribe and confirm the server records the POST. For a `mailto:` list, confirm the mail app opens with an unsubscribe request for review.
-14. Set a small cache limit and sync enough read mail to exercise body eviction. Unread and starred message bodies should remain available. Download attachments until the selected cap is reached and confirm older cached files are evicted.
-15. Refresh the Gmail storage quota and compare the used/total numbers with the account's Gmail storage page.
-16. Add a second Gmail account, switch between accounts from the inbox avatar, enable Unified inbox, and confirm search/actions open the correct account thread. Confirm a third account is rejected.
-17. Leave the app in the foreground/background with the mailbox connection notification present. Send a new message to the account from another client and note IDLE notification timing; disable network briefly and confirm reconnect plus periodic sync.
-18. Kill the app during a queued send. On relaunch, if delivery status is marked uncertain, check Gmail Sent before retrying. Do not send the same message twice during this check.
+### Look and feel
 
-No live Gmail, device instrumentation, screenshot, or performance result is claimed until you run this against a dedicated account/device.
+- [ ] **A1** The app opens quickly and without a flash of the wrong color.
+- [ ] **A2** Scroll the inbox fast. It stays smooth, and mail blurs behind the top bar and the dock.
+- [ ] **A3** Tap every dock tab. The selected tab is clear, and nothing jumps.
+- [ ] **A4** In Settings, try **Theme**: Light, Dark, and System. All text is easy to read.
+- [ ] **A5** Try each **Color palette**.
+- [ ] **A6** Try each **Glass quality**. Pick the one that looks best and stays smooth.
+- [ ] **A7** Turn on **Reduce transparency** and **Reduce motion**. The app becomes calmer and stays readable.
+- [ ] **A8** Set the phone to its largest text size. No text is cut off or overlapping.
+- [ ] **A9** Turn the phone sideways and back. You stay on the same screen.
+
+### Inbox
+
+- [ ] **A10** Tap Primary, Social, Promotions, and Updates. The list and unread counts change.
+- [ ] **A11** Open the filter at the top right. Try Unread and Starred, then return to All mail.
+- [ ] **A12** Tap a star on and off.
+- [ ] **A13** Pull down to refresh. The app shows a clear message and does not freeze.
+- [ ] **A14** Swipe left a little. The message is archived, and **Undo** brings it back.
+- [ ] **A15** Swipe left farther. The message is deleted, and **Undo** brings it back.
+- [ ] **A16** Swipe right a little to mark as read, and farther to star.
+- [ ] **A17** Press and hold a message to select it. Select a few more and use the actions that appear.
+- [ ] **A18** Change a swipe action in Settings. The inbox uses the new one.
+- [ ] **A19** Tap the round account button. The account list opens and closes properly.
+
+### Reading
+
+- [ ] **A20** Open a conversation. The newest message is open, and older ones expand when tapped.
+- [ ] **A21** Archive and delete from the top bar.
+- [ ] **A22** In the **More** menu, try the star, **Mark unread**, and **Edit labels**.
+- [ ] **A23** Go back. The inbox is where you left it.
+
+### Search
+
+- [ ] **A24** Search for a sender, such as "Ada", and for a subject, such as "Travel".
+- [ ] **A25** Search for nonsense. A clear "nothing found" message appears.
+
+### Writing
+
+- [ ] **A26** Tap **Reply** or **Reply all**. The addresses are filled in correctly, without a warning.
+- [ ] **A27** Write a new message to `test@example.com`. The address becomes a chip that you can remove.
+- [ ] **A28** Type an invalid address. The app explains what is wrong.
+- [ ] **A29** Add Cc and Bcc, and attach a file.
+- [ ] **A30** Type something and leave at once. The draft is in Drafts with your last words.
+- [ ] **A31** Open the draft, edit it, then discard it. The app asks before deleting it.
+
+### Settings and safety
+
+- [ ] **A32** Turn on **Block screenshots**. Taking a screenshot fails. Turn it off again.
+- [ ] **A33** Close the app from recent apps and reopen it. Your mail and settings are still there.
+- [ ] **A34** Turn on airplane mode. You can still read, search, star, and archive.
+- [ ] **A35** With TalkBack on, open a message and reply. Every button has a sensible name.
+
+## B. Gmail test account
+
+Do not use your personal account. Never put the App Password in a file, command, screenshot, or report.
+
+- [ ] **B1** Sign in with the address and a Google App Password. A wrong password gives a clear message.
+- [ ] **B2** The first sync shows recent mail. Reopening the app continues where it stopped.
+- [ ] **B3** Read, star, archive, and delete a message. Gmail on the web shows the same changes.
+- [ ] **B4** Send a message. The countdown appears, and **Undo** stops it. No mail arrives.
+- [ ] **B5** Send again without Undo. It arrives once and is in Sent.
+- [ ] **B6** Reply to a person whose name is shown. It arrives, and Gmail keeps it in the same conversation.
+- [ ] **B7** Reply all to a message with several people. Everyone is included, except you.
+- [ ] **B8** Forward a message, and send one with an attachment.
+- [ ] **B9** Edit a draft in the app and find the change in Gmail. Then edit it in Gmail and sync.
+- [ ] **B10** Receive a message while the app is closed. A notification appears and opens that message.
+- [ ] **B11** Open a newsletter. The layout is readable, remote images stay blocked, and links work.
+- [ ] **B12** Unsubscribe from a disposable list. The app asks first.
+- [ ] **B13** Download and open an attachment, then open it again in airplane mode.
+- [ ] **B14** Go offline, archive something, and reconnect. Gmail catches up.
+- [ ] **B15** Add a second account, switch between them, and try **Both inboxes**. A third account is refused.
+- [ ] **B16** Remove the account. Its mail is gone from the app but not from Gmail.
+
+If a message is marked as uncertain after sending, check Sent in Gmail before you send it again.
+
+## C. Automated device tests
+
+These run on a connected device. The layout tests are skipped if a real account is connected.
+
+```bash
+./gradlew :core:database:connectedDebugAndroidTest :core:security:connectedDebugAndroidTest :sync:connectedDebugAndroidTest
+```
+
+Running `:app:connectedDebugAndroidTest` removes the app and its data from the device when it finishes.

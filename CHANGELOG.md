@@ -4,6 +4,31 @@ All notable changes to GlassMail are documented here, following Keep a Changelog
 
 ## [Unreleased]
 
+### Added
+
+- Redesigned inbox, search, drafts, reader, compose, setup, and settings, with a four-tab glass dock.
+- Side-by-side inbox and message on screens at least 840 dp wide.
+- Undo for delete, and an optional setting that blocks screenshots.
+- Confirmation before unsubscribing.
+
+### Changed
+
+- A new App Password is checked with Gmail before it replaces the saved one.
+- Android backup and device transfer now exclude all app data.
+
+### Fixed
+
+- Glass surfaces now blur the content behind them; the effect was drawn with an empty lens.
+- A crash caused by negative padding in the inbox header.
+- Replacing a Gmail draft stores the new copy before removing the old one.
+- Temporary Gmail refusals are no longer reported as a wrong password.
+- Replying to a sender with a display name works; the full name was used as the address, which blocked sending.
+- Reply all includes everyone on To and Cc. It appears only when a message has other recipients.
+- Replies carry the original message's ID, so other mail apps keep the conversation together.
+- Replies to HTML mail quote its text instead of its code.
+- Large text no longer clips avatars, dock labels, or the subject line.
+- The last edit is kept when compose is closed right away, and blank drafts are no longer saved.
+
 ## [1.0.0] - 2026-10-05
 
 ### Added
