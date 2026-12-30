@@ -94,6 +94,31 @@ class GmailSmtpMailSenderTest {
                     OutgoingMail("op", "a", account.email, listOf("to@example.com"), subject = "x", body = "x", references = listOf(bad))
                 )
             }
+            assertThrows(IllegalArgumentException::class.java) {
+                Rfc822MessageEncoder.encode(
+                    OutgoingMail("op", "a", "me$bad@example.com", listOf("to@example.com"), subject = "x", body = "x")
+                )
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                Rfc822MessageEncoder.encode(
+                    OutgoingMail("op", "a", account.email, listOf("to@example.com$bad"), subject = "x", body = "x")
+                )
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                Rfc822MessageEncoder.encode(
+                    OutgoingMail("op", "a", account.email, listOf("to@example.com"), cc = listOf("cc@example.com$bad"), subject = "x", body = "x")
+                )
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                Rfc822MessageEncoder.encode(
+                    OutgoingMail("op", "a", account.email, listOf("to@example.com"), bcc = listOf("bcc@example.com$bad"), subject = "x", body = "x")
+                )
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                Rfc822MessageEncoder.encode(
+                    OutgoingMail("op", "a", account.email, listOf("to@example.com"), subject = "sub$bad", body = "x")
+                )
+            }
         }
     }
 

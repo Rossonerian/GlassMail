@@ -9,12 +9,17 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glassmail.core.imap.ImapException
+import com.glassmail.core.model.MailSyncError
+import com.glassmail.core.model.MailSyncResult
 import com.glassmail.core.security.CredentialStore
 import com.glassmail.domain.mail.AttachmentRepository
 import com.glassmail.domain.mail.DraftRepository
+import com.glassmail.domain.mail.DraftStatus
 import com.glassmail.domain.mail.MailAccount
 import com.glassmail.domain.mail.MailAttachment
 import com.glassmail.domain.mail.MailDraft
+import com.glassmail.domain.mail.isBlankContent
 import com.glassmail.domain.mail.MailListItem
 import com.glassmail.domain.mail.MailMessage
 import com.glassmail.domain.mail.MailMutation
@@ -119,6 +124,15 @@ class AppViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
+    val accountUnreadCounts: StateFlow<Map<String, Int>> = accounts.flatMapLatest { available ->
+        if (available.isEmpty()) flowOf(emptyMap())
+        else combine(available.map { account ->
+            repository.observeCategoryUnreadCounts(account.accountId).map { counts ->
+                account.accountId to counts.values.sum()
+            }
+        }) { pairs -> pairs.toMap() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     val failedMutations: StateFlow<Map<String, Int>> = combine(accounts, accountId, _appearance.map { it.unifiedInbox }) { available, id, unified ->
         if (unified) available.map { it.accountId } else listOfNotNull(id)
     }.flatMapLatest { ids ->
@@ -154,6 +168,8 @@ class AppViewModel(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
+    private val _refreshError = MutableStateFlow<MailSyncError?>(null)
+    val refreshError: StateFlow<MailSyncError?> = _refreshError
     private val _olderMail = MutableStateFlow<Map<String, OlderMailUiState>>(emptyMap())
     val olderMail: StateFlow<Map<String, OlderMailUiState>> = _olderMail
     private val invalidatedOlderMail = mutableSetOf<String>()
@@ -189,17 +205,28 @@ class AppViewModel(
         }
     }
 
-    private val _undoableArchive = MutableStateFlow<UndoableArchive?>(null)
-    val undoableArchive: StateFlow<UndoableArchive?> = _undoableArchive
+    private val _undoableRemoval = MutableStateFlow<UndoableRemoval?>(null)
+    val undoableRemoval: StateFlow<UndoableRemoval?> = _undoableRemoval
+    private val _oneShotMessage = MutableStateFlow<String?>(null)
+    val oneShotMessage: StateFlow<String?> = _oneShotMessage
+    private val _credentialUpdateState = MutableStateFlow(CredentialUpdateState.Idle)
+    val credentialUpdateState: StateFlow<CredentialUpdateState> = _credentialUpdateState
+
+    fun consumeOneShotMessage() {
+        _oneShotMessage.value = null
+    }
 
     private val readerMessageId = MutableStateFlow<String?>(null)
     private val failedBodyIds = MutableStateFlow<Set<String>>(emptySet())
     val readerUiState: StateFlow<ReaderUiState> = readerMessageId.flatMapLatest { messageId ->
-        if (messageId == null) flowOf(ReaderUiState())
+        if (messageId == null) flowOf(ReaderUiState(status = ReaderStatus.Loading))
         else combine(repository.observeMessage(messageId), repository.observeThread(messageId), failedBodyIds) { selected, thread, failed ->
-            ReaderUiState(selected = selected, thread = thread, failedBodyIds = failed)
+            mapReaderUiState(selected, thread, failed)
+        }.onStart {
+            // Expanding another message of the open conversation must not blank the screen.
+            if (readerUiState.value.thread.none { it.messageId == messageId }) emit(ReaderUiState(status = ReaderStatus.Loading))
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderUiState(status = ReaderStatus.Loading))
 
     fun mutation(item: MailListItem, type: String) = viewModelScope.launch {
         val threadIds = item.threadMessageIds.distinct().ifEmpty { listOf(item.messageId) }
@@ -215,10 +242,17 @@ class AppViewModel(
             }
         }
         repository.applyMutations(mutations)
-        if (type == "archive" && mutations.isNotEmpty()) _undoableArchive.value = UndoableArchive(UUID.randomUUID().toString(), mutations.map { it.messageId })
+        if ((type == "archive" || type == "delete") && mutations.isNotEmpty()) {
+            _undoableRemoval.value = UndoableRemoval(UUID.randomUUID().toString(), mutations.map { it.messageId }, type)
+        }
     }
 
-    fun threadMutation(messageIds: List<String>, type: String, desiredStarred: Boolean? = null) = viewModelScope.launch {
+    fun threadMutation(
+        messageIds: List<String>,
+        type: String,
+        desiredStarred: Boolean? = null,
+        desiredRead: Boolean? = null,
+    ) = viewModelScope.launch {
         val messages = messageIds.distinct()
         val currentThread = messages.mapNotNull { id -> readerUiState.value.thread.firstOrNull { it.messageId == id } }
         val star = desiredStarred ?: !currentThread.any { it.starred }
@@ -227,6 +261,7 @@ class AppViewModel(
             val inboxId = "${account.accountId}:INBOX"
             val threadId = currentThread.firstOrNull { it.messageId == messageId }?.threadId
             when (type) {
+                "read" -> MailMutation.MarkRead(account.accountId, messageId, inboxId, desiredRead ?: false, threadId)
                 "star" -> MailMutation.Star(account.accountId, messageId, inboxId, star, threadId)
                 "archive" -> MailMutation.Archive(account.accountId, messageId, inboxId, threadId)
                 "delete" -> MailMutation.Delete(account.accountId, messageId, inboxId, threadId)
@@ -234,17 +269,20 @@ class AppViewModel(
             }
         }
         repository.applyMutations(mutations)
-        if (type == "archive" && mutations.isNotEmpty()) _undoableArchive.value = UndoableArchive(UUID.randomUUID().toString(), mutations.map { it.messageId })
+        if ((type == "archive" || type == "delete") && mutations.isNotEmpty()) {
+            _undoableRemoval.value = UndoableRemoval(UUID.randomUUID().toString(), mutations.map { it.messageId }, type)
+        }
     }
 
-    fun undoArchive(actionId: String) = viewModelScope.launch {
-        val action = _undoableArchive.value?.takeIf { it.actionId == actionId } ?: return@launch
-        repository.undoPendingArchives(action.messageIds)
-        if (_undoableArchive.value?.actionId == actionId) _undoableArchive.value = null
+    fun undoRemoval(actionId: String) = viewModelScope.launch {
+        val action = _undoableRemoval.value?.takeIf { it.actionId == actionId } ?: return@launch
+        val undone = repository.undoPendingRemovals(action.messageIds)
+        if (_undoableRemoval.value?.actionId == actionId) _undoableRemoval.value = null
+        if (!undone) _oneShotMessage.value = "Too late to undo"
     }
 
-    fun dismissUndoArchive(actionId: String) {
-        if (_undoableArchive.value?.actionId == actionId) _undoableArchive.value = null
+    fun dismissUndoRemoval(actionId: String) {
+        if (_undoableRemoval.value?.actionId == actionId) _undoableRemoval.value = null
     }
 
     fun accountForMessage(messageId: String): MailAccount? = accounts.value.firstOrNull { account ->
@@ -279,12 +317,29 @@ class AppViewModel(
         _isRefreshing.value = true
         try {
             val selected = if (_appearance.value.unifiedInbox) accounts.value else listOfNotNull(accounts.value.firstOrNull { it.accountId == accountId.value })
+            var lastError: MailSyncError? = null
+            var anySuccess = false
             selected.forEach { account ->
                 runCatching {
-                    val result = repository.synchronize(account.accountId)
-                    // Membership changes or a namespace reset can make older mail available.
-                    if (result is com.glassmail.core.model.MailSyncResult.Success) invalidateOlderMail(account.accountId)
-                }.onFailure { if (it is CancellationException) throw it }
+                    when (val result = repository.synchronize(account.accountId)) {
+                        is MailSyncResult.Success -> {
+                            anySuccess = true
+                            // Membership changes or a namespace reset can make older mail available.
+                            invalidateOlderMail(account.accountId)
+                        }
+                        is MailSyncResult.Failure -> {
+                            lastError = result.error
+                        }
+                    }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    lastError = MailSyncError.Network
+                }
+            }
+            _refreshError.value = when {
+                lastError != null -> lastError
+                anySuccess -> null
+                else -> _refreshError.value
             }
         } finally {
             _isRefreshing.value = false
@@ -302,6 +357,13 @@ class AppViewModel(
     fun selectReaderMessage(messageId: String) {
         readerMessageId.value = messageId
         openReaderMessage(messageId)
+    }
+
+    fun markThreadUnread(messageIds: List<String>) = viewModelScope.launch {
+        if (readerMessageId.value in messageIds) {
+            readerMessageId.value = null
+        }
+        threadMutation(messageIds, "read", desiredRead = false).join()
     }
 
     fun openReaderMessage(messageId: String) {
@@ -345,8 +407,18 @@ class AppViewModel(
     }
 
     fun saveDraft(draft: MailDraft) = viewModelScope.launch {
+        if (draft.isBlankContent()) {
+            if (draft.status == DraftStatus.DRAFT) {
+                val existing = draftRepository.observeDraft(draft.draftId).first()
+                if (existing?.status == DraftStatus.DRAFT) {
+                    RemoteDraftSyncWorker.cancel(context, draft.draftId)
+                    draftRepository.deleteDraft(draft.draftId)
+                }
+            }
+            return@launch
+        }
         draftRepository.saveDraft(draft)
-        if (draft.status == com.glassmail.domain.mail.DraftStatus.DRAFT) RemoteDraftSyncWorker.enqueue(context, draft.draftId)
+        if (draft.status == DraftStatus.DRAFT) RemoteDraftSyncWorker.enqueue(context, draft.draftId)
     }
 
     fun downloadAttachment(attachment: MailAttachment) = viewModelScope.launch {
@@ -364,9 +436,24 @@ class AppViewModel(
     }
 
     fun updateCredential(accountId: String, credential: CharArray) = viewModelScope.launch {
+        _credentialUpdateState.value = CredentialUpdateState.Checking
         try {
-            credentialStore.store(accountId, credential)
-            repository.synchronize(accountId)
+            val verification = repository.verifyCredential(accountId, credential)
+            verification.onSuccess {
+                credentialStore.store(accountId, credential)
+                _credentialUpdateState.value = CredentialUpdateState.Saved
+                repository.synchronize(accountId)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                _credentialUpdateState.value = when (error) {
+                    is ImapException.Authentication -> CredentialUpdateState.Rejected
+                    is ImapException.Transport -> CredentialUpdateState.Offline
+                    else -> CredentialUpdateState.Offline
+                }
+            }
+        } catch (error: CancellationException) {
+            _credentialUpdateState.value = CredentialUpdateState.Idle
+            throw error
         } finally {
             credential.fill('\u0000')
         }
@@ -427,14 +514,49 @@ data class SearchUiState(
     val isLoading: Boolean = false,
 )
 
-data class UndoableArchive(val actionId: String, val messageIds: List<String>)
+data class UndoableRemoval(val actionId: String, val messageIds: List<String>, val type: String)
+
+enum class CredentialUpdateState {
+    Idle,
+    Checking,
+    Saved,
+    Rejected,
+    Offline,
+}
+
+enum class ReaderStatus {
+    Loading,
+    Ready,
+    NotFound,
+}
 
 data class ReaderUiState(
+    val status: ReaderStatus = ReaderStatus.Loading,
     val selected: MailMessage? = null,
     val thread: List<MailMessage> = emptyList(),
     /** Message ids whose body fetch failed; the Reader offers Retry instead of spinning forever. */
     val failedBodyIds: Set<String> = emptySet(),
 )
+
+internal fun mapReaderUiState(
+    selected: MailMessage?,
+    thread: List<MailMessage>,
+    failedBodyIds: Set<String>,
+): ReaderUiState = if (selected == null && thread.isEmpty()) {
+    ReaderUiState(
+        status = ReaderStatus.NotFound,
+        selected = null,
+        thread = emptyList(),
+        failedBodyIds = failedBodyIds,
+    )
+} else {
+    ReaderUiState(
+        status = ReaderStatus.Ready,
+        selected = selected ?: thread.lastOrNull(),
+        thread = thread,
+        failedBodyIds = failedBodyIds,
+    )
+}
 
 /** Per-account transient request state; never stored in saved state or preferences. */
 data class OlderMailUiState(

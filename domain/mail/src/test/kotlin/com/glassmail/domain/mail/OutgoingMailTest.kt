@@ -21,6 +21,14 @@ class OutgoingMailTest {
         assertEquals(listOf("reply@example.com", "copy@example.com"), replyAllRecipients(headers, "me@example.com"))
     }
 
+    @Test fun `reply prefers reply-to and answers own mail to its recipients`() {
+        val mail = MailMessage("1", null, "News Team <news@example.com>", "", "", null, false, null, false, false, emptyList())
+        assertEquals(listOf("news@example.com"), replyRecipients(mail, "me@example.com"))
+        assertEquals(listOf("help@example.com"), replyRecipients(mail.copy(replyTo = listOf("help@example.com")), "me@example.com"))
+        val own = mail.copy(sender = "Me <me@example.com>", replyTo = listOf("me@example.com"), to = listOf("friend@example.com"))
+        assertEquals(listOf("friend@example.com"), replyRecipients(own, "me@example.com"))
+    }
+
     @Test fun `reply and forward preserve prefixes and reference chain`() {
         assertEquals("Re: Status", replySubject("Status"))
         assertEquals("Fwd: Status", forwardSubject("Status"))

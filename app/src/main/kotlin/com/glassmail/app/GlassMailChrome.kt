@@ -1,5 +1,12 @@
 package com.glassmail.app
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +40,25 @@ import com.glassmail.designsystem.GlassRadius
 import com.glassmail.designsystem.GlassSpacing
 import com.glassmail.designsystem.glass.GlassQuality
 import com.glassmail.designsystem.glass.GlassSurface
+
+/** Hides content scrolling behind the system clock and icons, then fades out under the floating bar. */
+@Composable
+internal fun StatusBarFade(modifier: Modifier = Modifier) {
+    val surface = MaterialTheme.colorScheme.surface
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(statusBar + 32.dp)
+            .background(
+                Brush.verticalGradient(
+                    0f to surface,
+                    0.6f to surface.copy(alpha = 0.94f),
+                    1f to surface.copy(alpha = 0f),
+                ),
+            ),
+    )
+}
 
 @Composable
 fun GlassMailTopCapsule(
@@ -184,21 +210,36 @@ fun syncStatus(state: String): String = when (state.uppercase()) {
     }
 }
 
+private val HTML_HIDDEN_BLOCKS = Regex("(?is)<(head|style|script)\\b.*?</\\1>")
+
+/** Text to quote in a reply. Drafts are plain text, so HTML mail is converted instead of quoting its tags. */
+private fun com.glassmail.domain.mail.MailMessage.quotedText(): String {
+    val source = body ?: return preview
+    if (!html) return source
+    return android.text.Html.fromHtml(source.replace(HTML_HIDDEN_BLOCKS, ""), android.text.Html.FROM_HTML_MODE_COMPACT)
+        .toString().replace("\uFFFC", "").trim()
+}
+
 fun replyDraft(
     message: com.glassmail.domain.mail.MailMessage,
     account: com.glassmail.domain.mail.MailAccount,
     all: Boolean,
 ): com.glassmail.domain.mail.MailDraft {
-    val headers = com.glassmail.domain.mail.ReceivedMailHeaders(replyTo = listOf(message.sender), messageId = message.messageId)
+    val headers = com.glassmail.domain.mail.ReceivedMailHeaders(
+        replyTo = message.replyTo.ifEmpty { listOf(message.sender) },
+        to = message.to,
+        cc = message.cc,
+        messageId = message.rfcMessageId,
+    )
     val recipients = if (all) com.glassmail.domain.mail.replyAllRecipients(headers, account.email) else com.glassmail.domain.mail.replyRecipients(message, account.email)
     return com.glassmail.domain.mail.MailDraft(
         java.util.UUID.randomUUID().toString(),
         account.accountId,
         to = recipients,
         subject = com.glassmail.domain.mail.replySubject(message.subject),
-        body = "\n\n— Original message —\n${message.body ?: message.preview}",
-        inReplyTo = message.messageId,
-        references = com.glassmail.domain.mail.referencesForReply(message.messageId, headers.references),
+        body = "\n\n— Original message —\n${message.quotedText()}",
+        inReplyTo = message.rfcMessageId,
+        references = com.glassmail.domain.mail.referencesForReply(message.rfcMessageId, headers.references),
     )
 }
 
@@ -209,5 +250,5 @@ fun forwardDraft(
     java.util.UUID.randomUUID().toString(),
     account.accountId,
     subject = com.glassmail.domain.mail.forwardSubject(message.subject),
-    body = "\n\n— Forwarded message —\nFrom: ${message.sender}\nSubject: ${message.subject}\n\n${message.body ?: message.preview}",
+    body = "\n\n— Forwarded message —\nFrom: ${message.sender}\nSubject: ${message.subject}\n\n${message.quotedText()}",
 )

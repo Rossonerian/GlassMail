@@ -215,9 +215,40 @@ class RepositoryMutationBehaviorTest {
         coEvery { dao.undoableArchive(any()) } coAnswers {
             rows.values.firstOrNull { it.messageId == firstArg<String>() && it.type == "ARCHIVE" && it.state == MutationState.PENDING }
         }
-        assertFalse(repository.undoPendingArchives(listOf("gmail:a:1", "gmail:a:2")))
+        assertFalse(repository.undoPendingRemovals(listOf("gmail:a:1", "gmail:a:2")))
         assertTrue(memberships.isEmpty())
         assertEquals(2, rows.size)
+    }
+
+    @Test fun `delete schedules undo grace and undoPendingRemovals restores row and removes mutation`() = runTest {
+        coEvery { sync.checkpoint("a:INBOX") } returns com.glassmail.core.database.SyncCheckpointEntity("a:INBOX", "a", 11, 500, 0, null)
+        coEvery { mail.mailboxUidValidity("a:INBOX") } returns 11L
+        coEvery { dao.undoableArchive(any()) } coAnswers {
+            rows.values.firstOrNull { it.messageId == firstArg<String>() && it.type in setOf("ARCHIVE", "DELETE") && it.state == MutationState.PENDING }
+        }
+        coEvery { dao.deletePending(any()) } coAnswers {
+            val id = firstArg<String>()
+            val existing = rows[id]
+            if (existing?.state == MutationState.PENDING) {
+                rows.remove(id)
+                1
+            } else 0
+        }
+
+        repository.applyMutation(MailMutation.Delete("a", "gmail:a:1", "a:INBOX", "123"))
+        assertEquals(listOf("a" to 6_000L), scheduled)
+        assertFalse(memberships.containsKey("gmail:a:1"))
+
+        assertTrue(repository.undoPendingRemovals(listOf("gmail:a:1")))
+        assertEquals(MailboxMessageEntity("a:INBOX", 1L, "gmail:a:1", "\\Seen", "Project Alpha"), memberships["gmail:a:1"])
+        assertTrue(rows.isEmpty())
+
+        // After the undo window (no longer PENDING), undo returns false.
+        repository.applyMutation(MailMutation.Delete("a", "gmail:a:1", "a:INBOX", "123"))
+        val pendingDelete = rows.values.single()
+        rows[pendingDelete.mutationId] = pendingDelete.copy(state = MutationState.IN_FLIGHT)
+        assertFalse(repository.undoPendingRemovals(listOf("gmail:a:1")))
+        assertFalse(memberships.containsKey("gmail:a:1"))
     }
 
 }

@@ -3,13 +3,18 @@
 package com.glassmail.app
 
 import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,12 +97,13 @@ import com.glassmail.designsystem.glass.GlassQuality
 import com.glassmail.designsystem.glass.GlassSurface
 import com.glassmail.designsystem.glass.GlassPreferences
 import com.glassmail.designsystem.glass.LocalGlassPreferences
-import com.glassmail.designsystem.glass.BackdropProvider
-import com.glassmail.designsystem.glass.LocalBackdropSource
-import com.glassmail.designsystem.glass.rememberGlassBackdrop
+import com.glassmail.designsystem.glass.ActiveBackdropHost
+import com.glassmail.designsystem.glass.LocalActiveBackdropHost
+import androidx.lifecycle.Lifecycle
 import com.glassmail.designsystem.AmbientCanvas
 import com.glassmail.designsystem.GlassMailPalette
 import com.glassmail.designsystem.GlassMailTheme
+import com.glassmail.designsystem.GlassNavigationRail
 import com.glassmail.designsystem.MorphingDock
 import com.glassmail.domain.mail.MailCategory
 import com.glassmail.domain.mail.MailListItem
@@ -108,6 +115,7 @@ import com.glassmail.domain.mail.AttachmentRepository
 import com.glassmail.domain.mail.DraftRepository
 import com.glassmail.domain.mail.ReceivedMailHeaders
 import com.glassmail.domain.mail.forwardSubject
+import com.glassmail.domain.mail.isBlankContent
 import com.glassmail.domain.mail.referencesForReply
 import com.glassmail.domain.mail.replyAllRecipients
 import com.glassmail.domain.mail.replyRecipients
@@ -132,20 +140,12 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
     val drafts by vm.drafts.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
-    var inboxSearchExpanded by rememberSaveable { mutableStateOf(false) }
     val inboxListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
     val dockCoroutineScope = rememberCoroutineScope()
-    val dockCollapseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val currentRoute by navController.currentBackStackEntryAsState()
     val notificationId by notificationMessageId.collectAsStateWithLifecycle()
     val route = currentRoute?.destination?.route
-    LaunchedEffect(route) {
-        if (route != ROUTE_INBOX) {
-            inboxSearchExpanded = false
-            dockCollapseState.floatValue = 0f
-        }
-    }
     val dark = when (appearance.theme) {
         ThemeChoice.DARK -> true
         ThemeChoice.LIGHT -> false
@@ -158,9 +158,12 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
     }
     fun openCompose(seed: MailDraft? = null) {
         val account = seed?.let { draft -> accounts.firstOrNull { it.accountId == draft.accountId } } ?: vm.currentAccount() ?: return
-        val draft = seed ?: MailDraft(UUID.randomUUID().toString(), account.accountId)
-        vm.saveDraft(draft)
-        navController.navigate("$ROUTE_COMPOSE/${draft.draftId}")
+        if (seed == null) {
+            navController.navigate("$ROUTE_COMPOSE/new")
+        } else {
+            if (!seed.isBlankContent()) vm.saveDraft(seed)
+            navController.navigate("$ROUTE_COMPOSE/${seed.draftId}")
+        }
     }
     BackHandler(enabled = paletteOpen) { paletteOpen = false }
     androidx.compose.runtime.LaunchedEffect(accounts.isEmpty(), accountsLoaded) {
@@ -171,7 +174,10 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
         }
     }
     androidx.compose.runtime.LaunchedEffect(notificationId, accounts.isNotEmpty()) {
-        notificationId?.takeIf { accounts.isNotEmpty() }?.let { navController.navigate("$ROUTE_READER/$it") }
+        notificationId?.takeIf { accounts.isNotEmpty() }?.let {
+            navController.navigate("$ROUTE_READER/$it")
+            NotificationOpenHolder.clear(it)
+        }
     }
     val palette = when (appearance.palette) {
         PaletteChoice.DYNAMIC -> com.glassmail.designsystem.GlassPalettes.dynamic(androidx.compose.ui.platform.LocalContext.current, dark)
@@ -188,16 +194,61 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
+            if (appearance.blockScreenshots) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassPreferences provides GlassPreferences(appearance.reduceTransparency, appearance.reduceMotion)) {
     AmbientCanvas(ambient, dark = dark, palette = palette) {
-        val rootBackdrop = rememberGlassBackdrop()
+        val backdropHost = remember { ActiveBackdropHost() }
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalBackdropSource provides rootBackdrop,
+            LocalActiveBackdropHost provides backdropHost,
         ) {
-        Box(Modifier.fillMaxSize()) {
-            BackdropProvider(backdrop = rootBackdrop, modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val expanded = isExpandedWidth(maxWidth.value.toInt())
+            var selectedMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+            val dockSelectedIndex = when (route) {
+                ROUTE_INBOX -> 0
+                ROUTE_SEARCH -> 1
+                ROUTE_DRAFTS -> 2
+                ROUTE_SETTINGS, ROUTE_GLASS_LAB -> 3
+                else -> null
+            }
+            val inboxUiState by vm.inboxUiState.collectAsStateWithLifecycle()
+            val onNavSelect: (Int) -> Unit = { destination ->
+                val target = when (destination) {
+                    0 -> ROUTE_INBOX
+                    1 -> ROUTE_SEARCH
+                    2 -> ROUTE_DRAFTS
+                    3 -> ROUTE_SETTINGS
+                    else -> null
+                }
+                if (target != null && route != target) navController.navigate(target) {
+                    popUpTo(ROUTE_INBOX)
+                    launchSingleTop = true
+                }
+            }
+
+            Row(Modifier.fillMaxSize()) {
+                if (expanded && dockSelectedIndex != null) {
+                    GlassNavigationRail(
+                        selectedIndex = dockSelectedIndex,
+                        quality = appearance.glassQuality,
+                        onSelect = onNavSelect,
+                        onCompose = { openCompose() },
+                        onInboxHold = {
+                            dockCoroutineScope.launch { inboxListState.animateScrollToItem(0) }
+                        },
+                        backdropSource = backdropHost.source,
+                        inboxBadgeCount = inboxUiState.unreadByCategory[MailCategory.PRIMARY] ?: 0,
+                        draftsBadgeCount = drafts.size,
+                    )
+                }
+
+                Box(Modifier.weight(1f).fillMaxHeight()) {
                     NavHost(navController = navController, startDestination = ROUTE_INBOX) {
                         composable(ROUTE_SETUP) {
                             AccountSetupRoute(graph) {
@@ -207,19 +258,156 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                                 }
                             }
                         }
-                        composable(ROUTE_INBOX) {
-                            InboxScreen(
+                        composable(ROUTE_INBOX) { entry ->
+                            val entryState by entry.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+                            val isActive = entryState.isAtLeast(Lifecycle.State.STARTED) && route == ROUTE_INBOX
+                            if (expanded) {
+                                Row(Modifier.fillMaxSize()) {
+                                    InboxScreen(
+                                        vm = vm,
+                                        account = if (appearance.unifiedInbox) null else vm.currentAccount(),
+                                        quality = appearance.glassQuality,
+                                        open = { selectedMessageId = it },
+                                        listState = inboxListState,
+                                        searchListState = searchListState,
+                                        searchMode = false,
+                                        onAddAccount = { navController.navigate(ROUTE_SETUP) },
+                                        active = isActive,
+                                        showDockPadding = false,
+                                        modifier = Modifier.weight(0.42f).fillMaxHeight(),
+                                    )
+                                    VerticalDivider(
+                                        modifier = Modifier.fillMaxHeight(),
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.58f)
+                                            .fillMaxHeight()
+                                            .background(MaterialTheme.colorScheme.surface),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val activeMessageId = selectedMessageId
+                                        if (activeMessageId != null) {
+                                            ReaderScreen(
+                                                vm = vm,
+                                                account = vm.accountForMessage(activeMessageId),
+                                                id = activeMessageId,
+                                                quality = appearance.glassQuality,
+                                                back = { selectedMessageId = null },
+                                                compose = { draft -> openCompose(draft) },
+                                                download = { attachment -> vm.downloadAttachment(attachment) },
+                                                active = false,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Select a message",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                InboxScreen(
+                                    vm = vm,
+                                    account = if (appearance.unifiedInbox) null else vm.currentAccount(),
+                                    quality = appearance.glassQuality,
+                                    open = { navController.navigate("$ROUTE_READER/$it") },
+                                    listState = inboxListState,
+                                    searchListState = searchListState,
+                                    searchMode = false,
+                                    onAddAccount = { navController.navigate(ROUTE_SETUP) },
+                                    active = isActive,
+                                )
+                            }
+                        }
+                        composable(ROUTE_SEARCH) { entry ->
+                            val entryState by entry.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+                            val isActive = entryState.isAtLeast(Lifecycle.State.STARTED) && route == ROUTE_SEARCH
+                            if (expanded) {
+                                Row(Modifier.fillMaxSize()) {
+                                    InboxScreen(
+                                        vm = vm,
+                                        account = if (appearance.unifiedInbox) null else vm.currentAccount(),
+                                        quality = appearance.glassQuality,
+                                        open = { selectedMessageId = it },
+                                        listState = inboxListState,
+                                        searchListState = searchListState,
+                                        searchMode = true,
+                                        onBackFromSearch = {
+                                            navController.navigate(ROUTE_INBOX) {
+                                                popUpTo(ROUTE_INBOX) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onAddAccount = { navController.navigate(ROUTE_SETUP) },
+                                        active = isActive,
+                                        showDockPadding = false,
+                                        modifier = Modifier.weight(0.42f).fillMaxHeight(),
+                                    )
+                                    VerticalDivider(
+                                        modifier = Modifier.fillMaxHeight(),
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.58f)
+                                            .fillMaxHeight()
+                                            .background(MaterialTheme.colorScheme.surface),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val activeMessageId = selectedMessageId
+                                        if (activeMessageId != null) {
+                                            ReaderScreen(
+                                                vm = vm,
+                                                account = vm.accountForMessage(activeMessageId),
+                                                id = activeMessageId,
+                                                quality = appearance.glassQuality,
+                                                back = { selectedMessageId = null },
+                                                compose = { draft -> openCompose(draft) },
+                                                download = { attachment -> vm.downloadAttachment(attachment) },
+                                                active = false,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Select a message",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                InboxScreen(
+                                    vm = vm,
+                                    account = if (appearance.unifiedInbox) null else vm.currentAccount(),
+                                    quality = appearance.glassQuality,
+                                    open = { navController.navigate("$ROUTE_READER/$it") },
+                                    listState = inboxListState,
+                                    searchListState = searchListState,
+                                    searchMode = true,
+                                    onBackFromSearch = {
+                                        navController.navigate(ROUTE_INBOX) {
+                                            popUpTo(ROUTE_INBOX) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onAddAccount = { navController.navigate(ROUTE_SETUP) },
+                                    active = isActive,
+                                )
+                            }
+                        }
+                        composable(ROUTE_DRAFTS) { entry ->
+                            val entryState by entry.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+                            DraftsScreen(
                                 vm = vm,
-                                account = if (appearance.unifiedInbox) null else vm.currentAccount(),
                                 quality = appearance.glassQuality,
-                                open = { navController.navigate("$ROUTE_READER/$it") },
-                                openPalette = { paletteOpen = true },
-                                onDockCollapseChanged = { dockCollapseState.floatValue = it },
-                                listState = inboxListState,
-                                searchListState = searchListState,
-                                searchExpanded = inboxSearchExpanded,
-                                onSearchExpandedChange = { inboxSearchExpanded = it },
-                                onAddAccount = { navController.navigate(ROUTE_SETUP) },
+                                onOpenDraft = { navController.navigate("$ROUTE_COMPOSE/${it.draftId}") },
+                                onCompose = { openCompose() },
+                                active = entryState.isAtLeast(Lifecycle.State.STARTED) && route == ROUTE_DRAFTS,
                             )
                         }
                         composable(ROUTE_SETTINGS) {
@@ -254,48 +442,36 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                             route = "$ROUTE_READER/{messageId}",
                             arguments = listOf(navArgument("messageId") { type = NavType.StringType }),
                         ) { entry ->
+                            val entryState by entry.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
                             ReaderScreen(
                                 vm = vm,
                                 account = entry.arguments?.getString("messageId")?.let(vm::accountForMessage),
                                 id = entry.arguments?.getString("messageId").orEmpty(),
                                 quality = appearance.glassQuality,
                                 back = { navController.popBackStack() },
-                                openPalette = { paletteOpen = true },
                                 compose = { draft -> openCompose(draft) },
                                 download = { attachment -> vm.downloadAttachment(attachment) },
+                                active = entryState.isAtLeast(Lifecycle.State.STARTED) && route == "$ROUTE_READER/{messageId}",
                             )
                         }
                     }
-            }
 
-            val dockSelectedIndex = when (route) {
-                ROUTE_INBOX -> 0
-                ROUTE_SETTINGS, ROUTE_GLASS_LAB -> 1
-                else -> null
-            }
-            if (dockSelectedIndex != null) {
-                val inboxUiState by vm.inboxUiState.collectAsStateWithLifecycle()
-                MorphingDock(
-                    selectedIndex = dockSelectedIndex,
-                    quality = appearance.glassQuality,
-                    onSelect = { destination ->
-                        val target = when (destination) {
-                            0 -> ROUTE_INBOX
-                            1 -> ROUTE_SETTINGS
-                            else -> return@MorphingDock
-                        }
-                        if (route != target) navController.navigate(target) { launchSingleTop = true }
-                    },
-                    onCompose = { openCompose() },
-                    onInboxHold = {
-                        inboxSearchExpanded = false
-                        dockCoroutineScope.launch { inboxListState.animateScrollToItem(0) }
-                    },
-                    collapseFraction = { if (route == ROUTE_INBOX) dockCollapseState.floatValue else 0f },
-                    backdropSource = rootBackdrop,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    inboxBadgeCount = inboxUiState.unreadByCategory[MailCategory.PRIMARY] ?: 0,
-                )
+                    if (!expanded && dockSelectedIndex != null && backdropHost.modalCount == 0) {
+                        MorphingDock(
+                            selectedIndex = dockSelectedIndex,
+                            quality = appearance.glassQuality,
+                            onSelect = onNavSelect,
+                            onCompose = { openCompose() },
+                            onInboxHold = {
+                                dockCoroutineScope.launch { inboxListState.animateScrollToItem(0) }
+                            },
+                            backdropSource = backdropHost.source,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            inboxBadgeCount = inboxUiState.unreadByCategory[MailCategory.PRIMARY] ?: 0,
+                            draftsBadgeCount = drafts.size,
+                        )
+                    }
+                }
             }
             if (paletteOpen) {
                 val selected = if (route?.startsWith(ROUTE_READER) == true) vm.readerUiState.collectAsStateWithLifecycle().value.selected else null
@@ -318,7 +494,7 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
                         add(CommandPaletteAction("message-delete", "Delete", "Move current message to trash", destructive = true) { paletteOpen = false; vm.mutation(target, "delete") })
                     }
                 }
-                CommandPalette(actions, appearance.glassQuality, backdropSource = rootBackdrop, onDismiss = { paletteOpen = false })
+                CommandPalette(actions, appearance.glassQuality, backdropSource = backdropHost.source, onDismiss = { paletteOpen = false })
             }
         }
         }
@@ -327,8 +503,12 @@ fun GlassMailApp(graph: AppGraph, notificationMessageId: StateFlow<String?> = Mu
 }
 }
 
+internal fun isExpandedWidth(widthDp: Int): Boolean = widthDp >= 840
+
 private const val ROUTE_SETUP = "setup"
 private const val ROUTE_INBOX = "inbox"
+private const val ROUTE_SEARCH = "search"
+private const val ROUTE_DRAFTS = "drafts"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_READER = "reader"
 private const val ROUTE_COMPOSE = "compose"

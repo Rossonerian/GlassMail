@@ -55,6 +55,11 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -180,6 +185,11 @@ class ImapMailRepository(
         val quota = StorageQuota(remote.usedKb, remote.limitKb, clock())
         database.cacheConfigDao().saveQuota(StorageQuotaEntity(accountId, quota.usedKb, quota.limitKb, quota.checkedAtEpochMillis))
         quota
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun verifyCredential(accountId: String, credential: CharArray): Result<Unit> = runCatching {
+        val account = database.accountDao().account(accountId) ?: error("Account unavailable")
+        imapClient.verifyLogin(account.email, credential)
     }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun saveDraft(draft: MailDraft) {
@@ -507,7 +517,7 @@ class ImapMailRepository(
 
     private suspend fun scheduleMutationFlush(accountId: String) {
         val remainingGrace = database.pendingMutationDao().activeForAccount(accountId)
-            .filter { it.type == "ARCHIVE" && it.state == MutationState.PENDING }
+            .filter { it.type in setOf("ARCHIVE", "DELETE") && it.state == MutationState.PENDING }
             .maxOfOrNull { it.createdAtEpochMillis + com.glassmail.domain.mail.ARCHIVE_UNDO_MILLIS - clock() } ?: 0L
         onMutationsQueued(accountId, maxOf(500L, remainingGrace))
     }
@@ -546,20 +556,20 @@ class ImapMailRepository(
         scheduleMutationFlush(accountId)
     }
 
-    override suspend fun undoPendingArchives(messageIds: List<String>): Boolean = database.withTransaction {
+    override suspend fun undoPendingRemovals(messageIds: List<String>): Boolean = database.withTransaction {
         val ids = messageIds.distinct()
-        val archives = ids.map { database.pendingMutationDao().undoableArchive(it) ?: return@withTransaction false }
-        for (archive in archives) {
-            val mailboxId = archive.mailboxId ?: return@withTransaction false
+        val removals = ids.map { database.pendingMutationDao().undoableArchive(it) ?: return@withTransaction false }
+        for (removal in removals) {
+            val mailboxId = removal.mailboxId ?: return@withTransaction false
             val checkpoint = database.syncDao().checkpoint(mailboxId) ?: return@withTransaction false
-            if (archive.targetUid == null || archive.lastErrorCode == "UIDVALIDITY_CHANGED" ||
-                mailboxId != "${archive.accountId}:INBOX" ||
+            if (removal.targetUid == null || removal.lastErrorCode == "UIDVALIDITY_CHANGED" ||
+                mailboxId != "${removal.accountId}:INBOX" ||
                 checkpoint.uidValidity != database.mailDao().mailboxUidValidity(mailboxId)) return@withTransaction false
         }
         ids.all { undoArchiveInCurrentNamespace(it, database.mailDao(), database.syncDao(), database.pendingMutationDao()) }
     }
 
-    override suspend fun undoPendingArchive(messageId: String): Boolean = database.withTransaction {
+    override suspend fun undoPendingRemoval(messageId: String): Boolean = database.withTransaction {
         undoArchiveInCurrentNamespace(messageId, database.mailDao(), database.syncDao(), database.pendingMutationDao())
     }
 
@@ -634,32 +644,39 @@ class ImapMailRepository(
                 emptyMap()
             }
             credentialStore.withCredential(accountId) { password ->
-                for (meta in recentToPrefetch) {
-                    val mId = meta.canonicalId(accountId, snapshot.inbox.uidValidity)
-                    val existingState = existingBodyDownloadStates[mId]?.bodyDownloadState
-                        ?: com.glassmail.core.database.DownloadState.NOT_FETCHED
-                    if (existingState != com.glassmail.core.database.DownloadState.AVAILABLE) {
-                        runCatching {
-                            val parsed = imapClient.fetchMessageBody(
-                                account.email,
-                                password,
-                                "INBOX",
-                                meta.uid,
-                                expectedUidValidity = snapshot.inbox.uidValidity,
-                            )
-                            val bodyToStore = parsed.htmlText?.takeIf { it.isNotBlank() } ?: parsed.plainText.orEmpty()
-                            database.mailDao().updateMessageBody(
-                                messageId = mId,
-                                body = bodyToStore,
-                                preview = parsed.previewSnippet,
-                                contentKind = if (!parsed.htmlText.isNullOrBlank()) "HTML" else "PLAIN",
-                                downloadState = com.glassmail.core.database.DownloadState.AVAILABLE,
-                            )
-                            persistParsedAttachments(mId, parsed)
-                        }.onFailure {
-                            if (it is CancellationException || it is ImapException.UidValidityChanged) throw it
+                val prefetchSemaphore = Semaphore(4)
+                coroutineScope {
+                    recentToPrefetch.map { meta ->
+                        async {
+                            prefetchSemaphore.withPermit {
+                                val mId = meta.canonicalId(accountId, snapshot.inbox.uidValidity)
+                                val existingState = existingBodyDownloadStates[mId]?.bodyDownloadState
+                                    ?: com.glassmail.core.database.DownloadState.NOT_FETCHED
+                                if (existingState != com.glassmail.core.database.DownloadState.AVAILABLE) {
+                                    runCatching {
+                                        val parsed = imapClient.fetchMessageBody(
+                                            account.email,
+                                            password,
+                                            "INBOX",
+                                            meta.uid,
+                                            expectedUidValidity = snapshot.inbox.uidValidity,
+                                        )
+                                        val bodyToStore = parsed.htmlText?.takeIf { it.isNotBlank() } ?: parsed.plainText.orEmpty()
+                                        database.mailDao().updateMessageBody(
+                                            messageId = mId,
+                                            body = bodyToStore,
+                                            preview = parsed.previewSnippet,
+                                            contentKind = if (!parsed.htmlText.isNullOrBlank()) "HTML" else "PLAIN",
+                                            downloadState = com.glassmail.core.database.DownloadState.AVAILABLE,
+                                        )
+                                        persistParsedAttachments(mId, parsed)
+                                    }.onFailure {
+                                        if (it is CancellationException || it is ImapException.UidValidityChanged) throw it
+                                    }
+                                }
+                            }
                         }
-                    }
+                    }.awaitAll()
                 }
             }
             runCatching { refreshStorageQuota(accountId) }.onFailure { if (it is CancellationException) throw it }
@@ -889,7 +906,10 @@ private fun com.glassmail.core.database.MessageDetailRow.toMailMessage() = MailM
     messageId, gmailThreadId, sender.orEmpty(), subject.orEmpty(), preview.orEmpty(), body,
     contentKind == "HTML", sentAtEpochMillis, "\\Seen" !in flags.toFlagSet(),
     "\\Flagged" in flags.toFlagSet(), labels.toLabels(), listUnsubscribe = listUnsubscribe, listUnsubscribePost = listUnsubscribePost,
+    replyTo = replyTo.toAddresses(), to = toRecipients.toAddresses(), cc = ccRecipients.toAddresses(), rfcMessageId = rfcMessageId,
 )
+
+private fun String?.toAddresses(): List<String> = orEmpty().split(',').filter(String::isNotBlank)
 
 private fun AttachmentEntity.toMailAttachment() = MailAttachment(
     attachmentId, fileName, mimeType, sizeBytes, downloadState,
@@ -897,7 +917,9 @@ private fun AttachmentEntity.toMailAttachment() = MailAttachment(
 
 private fun fixtureMessage(index: Int): MessageEntity {
     val senders = listOf("Ada Lovelace", "Grace Hopper", "Linus Torvalds", "Margaret Hamilton", "Katherine Johnson")
-    val sender = senders[index % senders.size]
+    val name = senders[index % senders.size]
+    fun address(of: String) = "${of.lowercase(java.util.Locale.ROOT).replace(' ', '.')}@example.com"
+    val sender = "$name <${address(name)}>"
     val long = if (index % 11 == 0) " — a deliberately long subject to exercise truncation and accessibility with a realistic amount of descriptive text" else ""
     val subject = listOf("Quarterly update", "Design review", "Travel itinerary", "Build status", "Welcome to GlassMail")[index % 5] + long
     val html = index % 4 == 0
@@ -913,6 +935,8 @@ private fun fixtureMessage(index: Int): MessageEntity {
             else -> MailCategory.PRIMARY
         },
         preview = preview, body = if (html) "<p>$preview</p><p>Remote images are blocked in this local preview.</p>" else preview, contentKind = if (html) "HTML" else "PLAIN",
+        toRecipients = "debug@glassmail.local", ccRecipients = if (index % 3 == 0) address(senders[(index + 1) % senders.size]) else null,
+        rfcMessageId = "<debug-$index@example.com>",
     )
 }
 

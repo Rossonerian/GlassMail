@@ -81,6 +81,10 @@ internal suspend fun persistInboxBatch(
                 bodyDownloadState = existing?.bodyDownloadState ?: com.glassmail.core.database.DownloadState.NOT_FETCHED,
                 listUnsubscribe = message.listUnsubscribe,
                 listUnsubscribePost = message.listUnsubscribePost,
+                replyTo = message.replyTo.joinToString(","),
+                toRecipients = message.to.joinToString(","),
+                ccRecipients = message.cc.joinToString(","),
+                rfcMessageId = message.rfcMessageId,
             )
         }
         mailDao.upsertMessages(messages)

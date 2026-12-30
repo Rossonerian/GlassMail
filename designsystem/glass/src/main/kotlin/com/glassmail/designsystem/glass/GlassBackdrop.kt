@@ -2,10 +2,16 @@ package com.glassmail.designsystem.glass
 
 import android.util.Log
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -24,14 +30,6 @@ class BackdropSource(
 ) {
     private val offsetState = mutableStateOf(providerOffsetInWindow)
     private val recordedFrameCount = AtomicLong(0)
-    private val frozenState = mutableStateOf(false)
-
-    /** When true, providers reuse the last recorded frame instead of re-recording (scroll freeze). */
-    val frozen: Boolean get() = frozenState.value
-
-    fun setFrozen(value: Boolean) {
-        if (frozenState.value != value) frozenState.value = value
-    }
 
     val providerOffsetInWindow: Offset get() = offsetState.value
 
@@ -56,6 +54,27 @@ val LocalBackdropSource = staticCompositionLocalOf { BackdropSource() }
 
 /** Identifies the layer currently being recorded so only self-sampling is disabled. */
 val LocalBackdropCaptureSource = staticCompositionLocalOf<BackdropSource?> { null }
+
+/** Holds the active screen's [BackdropSource] for root-level overlays (dock, palette). */
+class ActiveBackdropHost {
+    var source: BackdropSource by mutableStateOf(BackdropSource())
+
+    /** Open sheets; navigation chrome drawn above the screens hides while this is not zero. */
+    var modalCount by mutableStateOf(0)
+        internal set
+}
+
+/** Call from a sheet drawn inside a screen so the dock above that screen does not cover it. */
+@Composable
+fun HideNavigationWhileShown() {
+    val host = LocalActiveBackdropHost.current ?: return
+    DisposableEffect(host) {
+        host.modalCount++
+        onDispose { host.modalCount-- }
+    }
+}
+
+val LocalActiveBackdropHost = staticCompositionLocalOf<ActiveBackdropHost?> { null }
 
 /**
  * Allocates the per-screen capture. Pass the returned object to both [BackdropProvider]
@@ -82,13 +101,9 @@ fun BackdropProvider(
                 backdrop.updateProviderOffset(Offset(bounds.left, bounds.top))
             }
             .drawWithContent {
-                if (backdrop.frozen) {
-                    drawLayer(layer)
-                } else {
-                    layer.record { this@drawWithContent.drawContent() }
-                    backdrop.recordFrame()
-                    drawLayer(layer)
-                }
+                layer.record { this@drawWithContent.drawContent() }
+                backdrop.recordFrame()
+                drawLayer(layer)
             },
     ) {
         CompositionLocalProvider(
@@ -96,6 +111,35 @@ fun BackdropProvider(
             LocalBackdropCaptureSource provides backdrop,
         ) {
             content()
+        }
+    }
+}
+
+/** Records [content] into a per-screen backdrop and renders [overlay] as a sibling above it. */
+@Composable
+fun GlassScaffold(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val backdrop = rememberGlassBackdrop()
+    val host = LocalActiveBackdropHost.current
+    if (active && host != null) {
+        SideEffect {
+            if (host.source !== backdrop) {
+                host.source = backdrop
+            }
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        BackdropProvider(
+            backdrop = backdrop,
+            modifier = Modifier.fillMaxSize(),
+            content = content,
+        )
+        CompositionLocalProvider(LocalBackdropSource provides backdrop) {
+            overlay()
         }
     }
 }

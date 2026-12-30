@@ -22,6 +22,8 @@ data class AppearanceSettings(
     val selectedAccountId: String? = null,
     val unifiedInbox: Boolean = false,
     val sendDelaySeconds: Int = 10,
+    val blockScreenshots: Boolean = false,
+    val showCategoryTabs: Boolean = true,
 )
 
 class AppearancePreferences(context: Context) {
@@ -50,6 +52,8 @@ class AppearancePreferences(context: Context) {
         selectedAccountId = preferences.getString(KEY_SELECTED_ACCOUNT, null),
         unifiedInbox = preferences.getBoolean(KEY_UNIFIED_INBOX, false),
         sendDelaySeconds = preferences.getInt(KEY_SEND_DELAY, 10).takeIf { it in setOf(5, 10, 15, 30) } ?: 10,
+        blockScreenshots = preferences.getBoolean(KEY_BLOCK_SCREENSHOTS, false),
+        showCategoryTabs = preferences.getBoolean(KEY_SHOW_CATEGORY_TABS, true),
     )
 
     fun write(settings: AppearanceSettings) {
@@ -66,6 +70,8 @@ class AppearancePreferences(context: Context) {
             .putString(KEY_LONG_RIGHT, settings.longSwipeRight.name)
             .putBoolean(KEY_UNIFIED_INBOX, settings.unifiedInbox)
             .putInt(KEY_SEND_DELAY, settings.sendDelaySeconds.coerceIn(5, 30))
+            .putBoolean(KEY_BLOCK_SCREENSHOTS, settings.blockScreenshots)
+            .putBoolean(KEY_SHOW_CATEGORY_TABS, settings.showCategoryTabs)
         if (settings.selectedAccountId == null) editor.remove(KEY_SELECTED_ACCOUNT) else editor.putString(KEY_SELECTED_ACCOUNT, settings.selectedAccountId)
         editor.apply()
     }
@@ -87,5 +93,7 @@ class AppearancePreferences(context: Context) {
         const val KEY_SELECTED_ACCOUNT = "selected_account_id"
         const val KEY_UNIFIED_INBOX = "unified_inbox"
         const val KEY_SEND_DELAY = "send_delay_seconds"
+        const val KEY_BLOCK_SCREENSHOTS = "block_screenshots"
+        const val KEY_SHOW_CATEGORY_TABS = "show_category_tabs"
     }
 }

@@ -98,17 +98,13 @@ class ImapProtocolHardeningTest {
             "* SEARCH 20 30",
             "G0003 OK searched",
             "G0004 OK stored",
-            "G0005 OK stored",
-            "G0006 OK stored",
         )
         ImapCommandClient(threadScript).applyThreadMutation("999", "ARCHIVE")
         assertEquals(
             listOf(
-                "G0004 UID STORE 10 -X-GM-LABELS.SILENT (\\Inbox)",
-                "G0005 UID STORE 20 -X-GM-LABELS.SILENT (\\Inbox)",
-                "G0006 UID STORE 30 -X-GM-LABELS.SILENT (\\Inbox)",
+                "G0004 UID STORE 10,20,30 -X-GM-LABELS.SILENT (\\Inbox)",
             ),
-            threadScript.commands.takeLast(3),
+            threadScript.commands.takeLast(1),
         )
         assertThrows(ImapException.Protocol::class.java) {
             ImapCommandClient(
@@ -245,5 +241,114 @@ class ImapProtocolHardeningTest {
         assertEquals(11L, selected.uidValidity)
         assertEquals(20L, selected.uidNext)
         assertEquals(5, selected.messageCount)
+    }
+
+    @Test
+    fun `replaceDraft appends before deleting old UIDs and aborts on NO or missing UIDPLUS`() {
+        val raw = "Subject: New\r\n\r\nBody".toByteArray(StandardCharsets.UTF_8)
+        val okScript = object : ImapCommandConnection {
+            private val queue = ArrayDeque(
+                listOf(
+                    "* SEARCH 11 22",
+                    "G0001 OK found",
+                    "+ go ahead",
+                    "G0002 OK [APPENDUID 1 99] appended",
+                    "G0003 OK stored",
+                    "G0004 OK expunged",
+                ),
+            )
+            val commands = mutableListOf<String>()
+            override fun readResponse() = ImapResponseParser.parse(queue.removeFirst(), emptyList())
+            override fun write(command: String) { commands.add(command) }
+            override fun writeLogin(tag: String, email: String, password: CharArray) = error("Unexpected LOGIN")
+            override fun writeLiteral(bytes: ByteArray) { commands.add("LITERAL:${bytes.size}") }
+        }
+        ImapCommandClient(okScript).replaceDraft("draft1", "[Gmail]/Drafts", raw, setOf("UIDPLUS"))
+        assertEquals(
+            listOf(
+                "G0001 UID SEARCH HEADER MESSAGE-ID \"<draft1@glassmail.local>\"",
+                "G0002 APPEND \"[Gmail]/Drafts\" (\\Draft) {${raw.size}}",
+                "LITERAL:${raw.size}",
+                "G0003 UID STORE 11,22 +FLAGS.SILENT (\\Deleted)",
+                "G0004 UID EXPUNGE 11,22",
+            ),
+            okScript.commands,
+        )
+
+        val rejectedAppendScript = object : ImapCommandConnection {
+            private val queue = ArrayDeque(
+                listOf(
+                    "* SEARCH 11 22",
+                    "G0001 OK found",
+                    "+ go ahead",
+                    "G0002 NO append rejected",
+                ),
+            )
+            val commands = mutableListOf<String>()
+            override fun readResponse() = ImapResponseParser.parse(queue.removeFirst(), emptyList())
+            override fun write(command: String) { commands.add(command) }
+            override fun writeLogin(tag: String, email: String, password: CharArray) = error("Unexpected LOGIN")
+            override fun writeLiteral(bytes: ByteArray) { commands.add("LITERAL:${bytes.size}") }
+        }
+        assertThrows(ImapException.Protocol::class.java) {
+            ImapCommandClient(rejectedAppendScript).replaceDraft("draft1", "[Gmail]/Drafts", raw, setOf("UIDPLUS"))
+        }
+        assertEquals(
+            listOf(
+                "G0001 UID SEARCH HEADER MESSAGE-ID \"<draft1@glassmail.local>\"",
+                "G0002 APPEND \"[Gmail]/Drafts\" (\\Draft) {${raw.size}}",
+                "LITERAL:${raw.size}",
+            ),
+            rejectedAppendScript.commands,
+        )
+
+        val noUidPlusScript = Script(
+            "* SEARCH 11",
+            "G0001 OK found",
+        )
+        assertThrows(ImapException.Protocol::class.java) {
+            ImapCommandClient(noUidPlusScript).replaceDraft("draft1", "[Gmail]/Drafts", raw, setOf("IMAP4REV1"))
+        }
+        assertEquals(
+            listOf("G0001 UID SEARCH HEADER MESSAGE-ID \"<draft1@glassmail.local>\""),
+            noUidPlusScript.commands,
+        )
+    }
+
+    @Test
+    fun `login classifies temporary conditions as Transport without server text and others as Authentication`() {
+        fun loginWith(response: String): ImapException {
+            val conn = object : ImapCommandConnection {
+                override fun readResponse() = ImapResponseParser.parse(response, emptyList())
+                override fun write(command: String) = Unit
+                override fun writeLogin(tag: String, email: String, password: CharArray) = Unit
+                override fun writeLiteral(bytes: ByteArray) = Unit
+            }
+            return assertThrows(ImapException::class.java) {
+                ImapCommandClient(conn).login("u@example.com", "pw".toCharArray())
+            }
+        }
+
+        val unavailable = loginWith("G0001 NO [UNAVAILABLE] Secret backend details")
+        assertEquals(ImapException.Transport::class.java, unavailable::class.java)
+        assertEquals("IMAP transport failed", unavailable.message)
+        assertEquals("IMAP server temporarily unavailable", unavailable.cause?.message)
+
+        for (tempResponse in listOf(
+            "G0001 NO [INUSE] busy",
+            "G0001 NO [LIMIT] rate limited",
+            "G0001 NO [OVERQUOTA] full",
+            "G0001 NO [ALERT] Too many simultaneous connections (Failure)",
+        )) {
+            assertEquals(ImapException.Transport::class.java, loginWith(tempResponse)::class.java)
+        }
+
+        for (authResponse in listOf(
+            "G0001 NO [AUTHENTICATIONFAILED] Invalid credentials",
+            "G0001 NO",
+            "G0001 NO [TRYCREATE] Mailbox does not exist",
+        )) {
+            assertEquals(ImapException.Authentication::class.java, loginWith(authResponse)::class.java)
+        }
     }
 }

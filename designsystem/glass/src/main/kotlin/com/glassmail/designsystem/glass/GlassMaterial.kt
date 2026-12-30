@@ -4,6 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +62,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -102,7 +106,7 @@ data class GlassMaterial(
     val tint: Color = Color.Unspecified,
     val opacity: Float = 0.52f,
     val refraction: Float = 0.24f,
-    val refractionHeight: Dp = 8.dp,
+    val refractionHeight: Dp = 14.dp,
     val dispersion: Float = 0.16f,
     val rimLight: Float = 0.38f,
     val specularIntensity: Float = 0.46f,
@@ -245,20 +249,48 @@ object GlassPresets {
 @Composable
 fun Modifier.glassPress(
     interactionSource: MutableInteractionSource,
-    compressionScale: Float = 0.975f,
+    compressionScale: Float = 0.97f,
 ): Modifier {
     val preferences = LocalGlassPreferences.current
+    val context = LocalContext.current
+    val systemReduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+    val reduceMotion = preferences.reduceMotion || systemReduceMotion
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && !preferences.reduceMotion) compressionScale else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.76f),
+        targetValue = if (pressed && !reduceMotion) compressionScale else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 1.0f),
         label = "glassPressScale",
     )
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
-        translationY = if (pressed && !preferences.reduceMotion) 1.5f else 0f
     }
+}
+
+internal fun resolveGlassAlpha(
+    tier: GlassQuality,
+    samplingEnabled: Boolean,
+    reduceTransparency: Boolean,
+    materialOpacity: Float,
+): Float {
+    val floor = when {
+        reduceTransparency -> 0.98f
+        !samplingEnabled -> 0.94f
+        tier == GlassQuality.OFF -> 0.90f
+        tier == GlassQuality.LIGHT -> 0.80f
+        tier == GlassQuality.BALANCED -> 0.62f
+        tier == GlassQuality.FULL -> 0.52f
+        else -> 0.52f
+    }
+    return maxOf(floor, materialOpacity).coerceIn(0f, 1f)
 }
 
 /**
@@ -277,7 +309,6 @@ fun GlassSurface(
     backdropSampling: Boolean = true,
     backdropSource: BackdropSource = LocalBackdropSource.current,
     backdropKey: Any? = Unit,
-    backdropFrozen: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val preferences = LocalGlassPreferences.current
@@ -292,7 +323,10 @@ fun GlassSurface(
     val samplingEnabled = backdropSampling && !samplingOwnCapture && backdropSource.layer != null
     val density = LocalDensity.current
     val context = LocalContext.current
-    var surfaceBoundsInWindow by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // Size changes rarely and is read in composition; window position changes every scroll
+    // frame, so it is only read inside the draw lambda to avoid recomposing per frame.
+    var surfaceSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    var surfaceTopLeftInWindow by remember { mutableStateOf(Offset.Zero) }
 
     val liquidShader = remember(platformTier, context, samplingEnabled) {
         if (!samplingEnabled) return@remember null
@@ -311,8 +345,8 @@ fun GlassSurface(
         }
     }
 
-    val surfaceWidthPx = surfaceBoundsInWindow?.width ?: 0f
-    val surfaceHeightPx = surfaceBoundsInWindow?.height ?: 0f
+    val surfaceWidthPx = surfaceSize.width
+    val surfaceHeightPx = surfaceSize.height
     val cornerRadiusPx = with(density) { material.cornerRadius.toPx() }
     val refractionHeightPx = with(density) { material.refractionHeight.toPx() }
 
@@ -326,44 +360,35 @@ fun GlassSurface(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val resolvedTint = if (material.tint != Color.Unspecified) {
-        material.tint.copy(alpha = material.opacity)
-    } else {
-        defaultSurfaceTint.copy(
-            alpha = if (preferences.reduceTransparency) 0.98f else when {
-                !samplingEnabled -> 0.94f
-                effectiveTier == GlassQuality.OFF -> 0.90f
-                effectiveTier == GlassQuality.LIGHT -> 0.80f
-                effectiveTier == GlassQuality.BALANCED -> 0.64f
-                else -> material.opacity
-            },
-        )
-    }
+    val resolvedAlpha = resolveGlassAlpha(
+        tier = effectiveTier,
+        samplingEnabled = samplingEnabled,
+        reduceTransparency = preferences.reduceTransparency,
+        materialOpacity = material.opacity,
+    )
+    val baseTint = if (material.tint != Color.Unspecified) material.tint else defaultSurfaceTint
+    val resolvedTint = baseTint.copy(alpha = resolvedAlpha)
 
-    val relativeOffset by remember(surfaceBoundsInWindow, backdropSource) {
-        derivedStateOf {
-            val bounds = surfaceBoundsInWindow ?: return@derivedStateOf Offset.Zero
-            Offset(
-                x = bounds.left - backdropSource.providerOffsetInWindow.x,
-                y = bounds.top - backdropSource.providerOffsetInWindow.y,
-            )
-        }
-    }
-
-    // Uniform updates reuse the remembered RuntimeShader; pointer/material changes redraw this
-    // glass surface without touching the provider's GraphicsLayer.
+    // Uniform updates reuse the remembered RuntimeShader. The provider's GraphicsLayer is not touched.
     if (liquidShader != null && surfaceWidthPx > 0f && surfaceHeightPx > 0f) {
         liquidShader.setFloatUniform("resolution", surfaceWidthPx, surfaceHeightPx)
         liquidShader.setFloatUniform("cornerRadius", cornerRadiusPx)
-        liquidShader.setFloatUniform("refractionHeight", refractionHeightPx * material.refraction.coerceAtLeast(0f))
+        liquidShader.setFloatUniform("refractionHeight", refractionHeightPx)
+        liquidShader.setFloatUniform("refractionAmount", refractionHeightPx * (material.refraction / 0.24f).coerceIn(0f, 2f))
         if (effectiveTier == GlassQuality.FULL) {
             liquidShader.setFloatUniform("chromaticAberrationStrength", material.dispersion.coerceAtLeast(0f))
         }
     }
 
+    val backdropBase = MaterialTheme.colorScheme.surface
     val blurRadiusPx = with(density) { material.blur.toPx() }.coerceAtLeast(1f)
-    val opticalRenderEffect = remember(effectiveTier, liquidShader, blurRadiusPx, samplingEnabled) {
-        if (!samplingEnabled || effectiveTier == GlassQuality.OFF) {
+    // A RenderEffect copies the shader's uniforms when it is created. It must be rebuilt when they
+    // change; an effect built before the first layout has a 0x0 lens and draws nothing.
+    val opticalRenderEffect = remember(
+        effectiveTier, liquidShader, blurRadiusPx, samplingEnabled,
+        surfaceSize, cornerRadiusPx, refractionHeightPx, material.refraction, material.dispersion,
+    ) {
+        if (!samplingEnabled || effectiveTier == GlassQuality.OFF || surfaceSize.isEmpty()) {
             null
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
@@ -372,6 +397,8 @@ fun GlassSurface(
                     GlassQuality.FULL, GlassQuality.BALANCED -> {
                         val shader = requireNotNull(liquidShader)
                         RenderEffect.createChainEffect(
+                            // createChainEffect(outer, inner): blur the backdrop first, then refract it,
+                            // so the lens rim bends the frosted content instead of being smeared by it.
                             RenderEffect.createRuntimeShaderEffect(shader, "content"),
                             blur,
                         ).asComposeRenderEffect()
@@ -385,7 +412,8 @@ fun GlassSurface(
 
     val samplingCoordinatesModifier = if (samplingEnabled) {
         Modifier.onGloballyPositioned { coordinates ->
-            surfaceBoundsInWindow = coordinates.boundsInWindow()
+            surfaceSize = coordinates.size.toSize()
+            surfaceTopLeftInWindow = coordinates.positionInWindow()
         }
     } else {
         Modifier
@@ -418,7 +446,12 @@ fun GlassSurface(
                     },
             ) {
                 backdropSource.layer?.let { layer ->
-                    translate(left = -relativeOffset.x, top = -relativeOffset.y) {
+                    // The captured layer is transparent between items. Without an opaque base the sharp
+                    // original stays visible through the blurred copy.
+                    drawRect(backdropBase)
+                    val relativeX = surfaceTopLeftInWindow.x - backdropSource.providerOffsetInWindow.x
+                    val relativeY = surfaceTopLeftInWindow.y - backdropSource.providerOffsetInWindow.y
+                    translate(left = -relativeX, top = -relativeY) {
                         drawLayer(layer)
                     }
                 }
@@ -464,7 +497,6 @@ fun GlassSurface(
     backdropSampling: Boolean = false,
     backdropSource: BackdropSource = LocalBackdropSource.current,
     backdropKey: Any? = Unit,
-    backdropFrozen: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val tier = quality
@@ -481,7 +513,6 @@ fun GlassSurface(
         backdropSampling = backdropSampling,
         backdropSource = backdropSource,
         backdropKey = backdropKey,
-        backdropFrozen = backdropFrozen,
         content = content,
     )
 }
@@ -529,11 +560,9 @@ fun GlassIconButton(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
-    GlassSurface(
-        material = material,
+    Box(
         modifier = modifier
-            .size(44.dp)
-            .glassPress(interactionSource)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -541,10 +570,18 @@ fun GlassIconButton(
                 onClick = onClick,
             )
             .semantics { role = Role.Button },
-        shape = CircleShape,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-            content()
+        GlassSurface(
+            material = material,
+            modifier = Modifier
+                .size(44.dp)
+                .glassPress(interactionSource),
+            shape = CircleShape,
+        ) {
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                content()
+            }
         }
     }
 }
@@ -715,7 +752,7 @@ fun GlassSwitch(
     val preferences = LocalGlassPreferences.current
     val thumbOffset by animateFloatAsState(
         targetValue = if (checked) 22f else 2f,
-        animationSpec = if (preferences.reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.8f),
+        animationSpec = if (preferences.reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessMedium, dampingRatio = 1f),
         label = "glassSwitchThumb",
     )
     Box(
@@ -740,9 +777,9 @@ fun GlassSwitch(
                 modifier = Modifier
                     .graphicsLayer { translationX = thumbOffset * density }
                     .size(22.dp)
+                    .shadow(2.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    .shadow(2.dp, CircleShape),
+                    .background(if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant),
             )
         }
     }

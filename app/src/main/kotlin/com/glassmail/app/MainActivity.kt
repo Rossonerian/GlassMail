@@ -1,32 +1,28 @@
 package com.glassmail.app
 
-import android.os.Bundle
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
-import kotlinx.coroutines.flow.MutableStateFlow
 import com.glassmail.sync.IdleServiceController
 
 class MainActivity : ComponentActivity() {
-    private val notificationMessageId = MutableStateFlow<String?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        notificationMessageId.value = intent.getStringExtra(EXTRA_MESSAGE_ID)
         requestNotificationPermissionOnce()
         val graph = (application as GlassMailApplication).graph
         setContent {
-            GlassMailApp(graph, notificationMessageId)
+            GlassMailApp(graph, NotificationOpenHolder.pendingMessageId)
         }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        notificationMessageId.value = intent.getStringExtra(EXTRA_MESSAGE_ID)
     }
 
     override fun onStart() {
@@ -43,6 +39,4 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    companion object { const val EXTRA_MESSAGE_ID = "notification_message_id" }
 }

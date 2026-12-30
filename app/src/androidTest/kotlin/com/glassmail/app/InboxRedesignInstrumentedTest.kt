@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,7 +35,6 @@ import com.glassmail.designsystem.AmbientCanvas
 import com.glassmail.designsystem.GlassMailPalette
 import com.glassmail.designsystem.GlassMailTheme
 import com.glassmail.designsystem.MorphingDock
-import com.glassmail.designsystem.glass.BackdropProvider
 import com.glassmail.designsystem.glass.GlassPreferences
 import com.glassmail.designsystem.glass.GlassQuality
 import com.glassmail.designsystem.glass.LocalBackdropSource
@@ -59,7 +56,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,7 +66,7 @@ import java.time.ZoneId
 class InboxRedesignInstrumentedTest {
 
     @Test
-    fun inboxRedesign_rendersTimeGroupsDeliveryChipSenderBadgesAndPromotionsNavigation() {
+    fun inboxRedesign_rendersRowsSenderBadgesDockAndCategoryNavigation() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsName = "test_prefs_${System.nanoTime()}"
         val preferences = AppearancePreferences(
@@ -186,8 +182,6 @@ class InboxRedesignInstrumentedTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     var dockTab by remember { mutableIntStateOf(0) }
-                    var collapse by remember { mutableFloatStateOf(0f) }
-                    var searchExpanded by remember { mutableStateOf(false) }
                     val listState = rememberLazyListState()
                     val searchListState = rememberLazyListState()
 
@@ -197,18 +191,14 @@ class InboxRedesignInstrumentedTest {
                                 val backdrop = rememberGlassBackdrop()
                                 CompositionLocalProvider(LocalBackdropSource provides backdrop) {
                                     Box(Modifier.fillMaxSize()) {
-                                        BackdropProvider(backdrop = backdrop, modifier = Modifier.fillMaxSize()) {
+                                        Box(Modifier.fillMaxSize()) {
                                             InboxScreen(
                                                 vm = vm,
                                                 account = MailAccount("acc-1", "tester@glassmail.app", "READY"),
                                                 quality = GlassQuality.LIGHT,
                                                 open = { openedMessageId = it },
-                                                openPalette = {},
-                                                onDockCollapseChanged = { collapse = it },
                                                 listState = listState,
                                                 searchListState = searchListState,
-                                                searchExpanded = searchExpanded,
-                                                onSearchExpandedChange = { searchExpanded = it },
                                             )
                                         }
                                         MorphingDock(
@@ -219,7 +209,6 @@ class InboxRedesignInstrumentedTest {
                                                 selectedTab = it
                                             },
                                             onCompose = { composeClicks++ },
-                                            collapseFraction = { collapse },
                                             backdropSource = backdrop,
                                             modifier = Modifier.align(Alignment.BottomCenter),
                                         )
@@ -231,27 +220,26 @@ class InboxRedesignInstrumentedTest {
                 }
             }
 
-            // Wait for Promotions summary card + time-grouped Primary messages
+            // Wait for the category chips and the flat Primary rows
             waitUntil(10_000, { "Waiting for Primary inbox redesign nodes" }) {
                 val nodes = collectMergedNodes(scenario)
-                hasText(nodes, "2 new") &&
-                    hasText(nodes, "This evening") &&
-                    hasText(nodes, "Afternoon") &&
-                    hasText(nodes, "Older")
+                hasText(nodes, "Promotions") && findRow(nodes, "Your order #9021 has shipped") != null
             }
 
             val nodes = collectMergedNodes(scenario)
-            assertNotNull(findByText(nodes, "Acme Audio: Weekend Flash Sale — 40% off"))
-            assertNotNull(findByText(nodes, "Tue"))
-            assertNotNull(findByText(nodes, "14"))
-            assertNotNull(findByContentDescription(nodes, "Has attachment"))
-            assertNotNull(findByText(nodes, "S"))
-            assertNotNull(findByText(nodes, "G"))
-            assertNotNull(findByText(nodes, "GP"))
+            assertTrue(rowDescription(nodes, "Your order #9021 has shipped").startsWith("Unread, from ShopHub"))
+            val securityRow = rowDescription(nodes, "Security alert for your account")
+            assertTrue(securityRow.startsWith("Read, from Google"))
+            assertTrue(securityRow.contains("starred") && securityRow.contains("has attachment"))
+            assertNotNull(findRow(nodes, "Shared 8 photos from Kyoto"))
+            assertNotNull(findByContentDescription(nodes, "Switch account"))
+            assertNotNull(findByContentDescription(nodes, "Filter mail"))
 
             // Verify MorphingDock + Compose FAB touch targets >= 48dp
             val inboxTab = findByContentDescription(nodes, "Inbox")
             val settingsTab = findByContentDescription(nodes, "Settings")
+            assertNotNull(findByContentDescription(nodes, "Search"))
+            assertNotNull(findByContentDescription(nodes, "Drafts"))
             val composeFab = findByContentDescription(nodes, "Compose email")
             assertNotNull(inboxTab)
             assertNotNull(settingsTab)
@@ -267,26 +255,24 @@ class InboxRedesignInstrumentedTest {
             // Click Compose FAB & Settings tab
             clickNode(scenario, composeFab)
             clickNode(scenario, settingsTab)
-            waitUntil(5_000) { composeClicks == 1 && selectedTab == 1 }
+            waitUntil(5_000) { composeClicks == 1 && selectedTab == 3 }
 
-            // Click Stacked Promotions card -> switches to Promotions category
-            val promoNode = findByText(collectMergedNodes(scenario), "2 new")!!
-            clickNode(scenario, promoNode)
+            // The Promotions chip switches category
+            clickNode(scenario, findByText(collectMergedNodes(scenario), "Promotions")!!)
             waitUntil(8_000, { "Waiting for Promotions category messages" }) {
                 val updated = collectMergedNodes(scenario)
-                hasText(updated, "Weekend Flash Sale — 40% off") &&
-                    findByText(updated, "2 new") == null
+                findRow(updated, "Weekend Flash Sale — 40% off") != null &&
+                    findRow(updated, "Your order #9021 has shipped") == null
             }
 
             // Click Promotions row -> invokes open(messageId)
-            val promoRow = findByText(collectMergedNodes(scenario), "Weekend Flash Sale — 40% off")!!
-            clickNode(scenario, promoRow)
+            clickNode(scenario, findRow(collectMergedNodes(scenario), "Weekend Flash Sale — 40% off")!!)
             waitUntil(5_000) { openedMessageId == "p-1" }
         }
     }
 
     @Test
-    fun morphingDock_preservesTouchTargetsWhenCollapsed() {
+    fun morphingDock_keepsAllTouchTargetsAndDoesNotOverlapCompose() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val density = context.resources.displayMetrics.density
         var composeClicks = 0
@@ -295,7 +281,6 @@ class InboxRedesignInstrumentedTest {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
-                    val collapse by remember { mutableFloatStateOf(1f) }
                     GlassMailTheme(dark = false, ambient = GlassMailPalette.Priority) {
                         CompositionLocalProvider(LocalGlassPreferences provides GlassPreferences()) {
                             val backdrop = rememberGlassBackdrop()
@@ -304,9 +289,8 @@ class InboxRedesignInstrumentedTest {
                                     MorphingDock(
                                         selectedIndex = 0,
                                         quality = GlassQuality.LIGHT,
-                                        onSelect = { if (it == 1) settingsClicks++ },
+                                        onSelect = { if (it == 3) settingsClicks++ },
                                         onCompose = { composeClicks++ },
-                                        collapseFraction = { collapse },
                                         backdropSource = backdrop,
                                         modifier = Modifier.align(Alignment.BottomCenter),
                                     )
@@ -323,7 +307,7 @@ class InboxRedesignInstrumentedTest {
                 val settings = findByContentDescription(nodes, "Settings")
                 val fab = findByContentDescription(nodes, "Compose email")
                 inbox != null && settings != null && fab != null &&
-                    fab.boundsInRoot.width / density in 47.5f..50.5f
+                    fab.boundsInRoot.width / density >= 47.5f
             }
 
             val nodes = collectMergedNodes(scenario)
@@ -337,13 +321,12 @@ class InboxRedesignInstrumentedTest {
             assertTrue(settings.boundsInRoot.height / density >= 47.5f)
             assertTrue(fab.boundsInRoot.width / density >= 47.5f)
             assertTrue(fab.boundsInRoot.height / density >= 47.5f)
-            // Collapsed pill and Compose FAB must not overlap
+            // Dock and Compose button must not overlap
             assertTrue(settings.boundsInRoot.right <= fab.boundsInRoot.left + 1f)
 
             clickNode(scenario, settings)
             clickNode(scenario, fab)
             waitUntil(5_000) { settingsClicks == 1 && composeClicks == 1 }
-            assertNull(findByText(collectMergedNodes(scenario), "Inbox"))
         }
     }
 
@@ -363,6 +346,14 @@ class InboxRedesignInstrumentedTest {
             action!!.action?.invoke()
         }
     }
+
+    private fun findRow(nodes: List<SemanticsNode>, subject: String): SemanticsNode? =
+        nodes.firstOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.contains(", from ") && it.contains(subject) } == true
+        }
+
+    private fun rowDescription(nodes: List<SemanticsNode>, subject: String): String =
+        findRow(nodes, subject)!!.config[SemanticsProperties.ContentDescription].first { it.contains(subject) }
 
     private fun hasText(nodes: List<SemanticsNode>, expected: String): Boolean =
         findByText(nodes, expected) != null

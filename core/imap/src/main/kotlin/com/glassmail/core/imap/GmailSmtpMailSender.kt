@@ -161,6 +161,11 @@ private val HEADER_CONTROL_CHARS = Regex("[\\r\\n\\u0000]")
 
 private fun createMimeMessage(session: Session, mail: OutgoingMail): MimeMessage {
     require(!HEADER_CONTROL_CHARS.containsMatchIn(mail.operationId)) { "Invalid operationId" }
+    require(!HEADER_CONTROL_CHARS.containsMatchIn(mail.from)) { "Invalid from" }
+    mail.to.forEach { require(!HEADER_CONTROL_CHARS.containsMatchIn(it)) { "Invalid to" } }
+    mail.cc.forEach { require(!HEADER_CONTROL_CHARS.containsMatchIn(it)) { "Invalid cc" } }
+    mail.bcc.forEach { require(!HEADER_CONTROL_CHARS.containsMatchIn(it)) { "Invalid bcc" } }
+    require(!HEADER_CONTROL_CHARS.containsMatchIn(mail.subject)) { "Invalid subject" }
     mail.inReplyTo?.let { require(!HEADER_CONTROL_CHARS.containsMatchIn(it)) { "Invalid inReplyTo" } }
     mail.references.forEach { require(!HEADER_CONTROL_CHARS.containsMatchIn(it)) { "Invalid reference" } }
     return object : MimeMessage(session) {

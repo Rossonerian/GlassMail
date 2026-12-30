@@ -34,12 +34,14 @@ interface MailRepository {
     fun observeThread(messageId: String): Flow<List<MailMessage>>
     suspend fun createAccount(accountId: String, email: String, syncState: String = "READY")
     suspend fun removeAccount(accountId: String)
+    suspend fun verifyCredential(accountId: String, credential: CharArray): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Credential verification is unavailable"))
     suspend fun synchronize(accountId: String): MailSyncResult
     suspend fun loadOlder(accountId: String): OlderMailResult = OlderMailResult.Failure(MailSyncError.Protocol)
     suspend fun applyMutation(mutation: MailMutation)
     suspend fun applyMutations(mutations: List<MailMutation>) { mutations.forEach { applyMutation(it) } }
-    suspend fun undoPendingArchive(messageId: String): Boolean = false
-    suspend fun undoPendingArchives(messageIds: List<String>): Boolean = messageIds.distinct().all { undoPendingArchive(it) }
+    suspend fun undoPendingRemoval(messageId: String): Boolean = false
+    suspend fun undoPendingRemovals(messageIds: List<String>): Boolean = messageIds.distinct().all { undoPendingRemoval(it) }
     fun observeFailedMutationCount(accountId: String): Flow<Int> = flowOf(0)
     suspend fun retryFailedMutations(accountId: String) = Unit
     suspend fun dismissFailedMutations(accountId: String) = Unit
@@ -87,7 +89,7 @@ data class MailListItem(
     val threadMessageIds: List<String> = listOf(messageId),
 )
 data class MailAttachment(val attachmentId: String, val fileName: String?, val mimeType: String?, val sizeBytes: Long?, val downloadState: String)
-data class MailMessage(val messageId: String, val threadId: String?, val sender: String, val subject: String, val preview: String, val body: String?, val html: Boolean, val sentAtEpochMillis: Long?, val unread: Boolean, val starred: Boolean, val labels: List<String>, val attachments: List<MailAttachment> = emptyList(), val listUnsubscribe: String? = null, val listUnsubscribePost: String? = null)
+data class MailMessage(val messageId: String, val threadId: String?, val sender: String, val subject: String, val preview: String, val body: String?, val html: Boolean, val sentAtEpochMillis: Long?, val unread: Boolean, val starred: Boolean, val labels: List<String>, val attachments: List<MailAttachment> = emptyList(), val listUnsubscribe: String? = null, val listUnsubscribePost: String? = null, val replyTo: List<String> = emptyList(), val to: List<String> = emptyList(), val cc: List<String> = emptyList(), val rfcMessageId: String? = null)
 
 const val ARCHIVE_UNDO_MILLIS = 6_000L
 

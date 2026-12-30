@@ -1,9 +1,14 @@
 package com.glassmail.app
 
+import com.glassmail.domain.mail.ARCHIVE_UNDO_MILLIS
+import com.glassmail.domain.mail.DraftStatus
 import com.glassmail.domain.mail.MailCategory
+import com.glassmail.domain.mail.MailDraft
 import com.glassmail.domain.mail.MailListItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -180,5 +185,67 @@ class InboxUiHelpersTest {
             groups,
         )
         assertEquals(emptyList<TimeSectionGroup>(), groupMessagesByTime(emptyList(), nowEpochMillis = now, zoneId = zone))
+    }
+
+    @Test
+    fun `undo bar duration is not above server grace window`() {
+        assertTrue(UNDO_BAR_DURATION_MILLIS > 0L)
+        assertTrue(UNDO_BAR_DURATION_MILLIS <= ARCHIVE_UNDO_MILLIS)
+    }
+
+    @Test
+    fun `mapDraftToRowUi maps draft failed and uncertain states`() {
+        val blankDraft = MailDraft(draftId = "d1", accountId = "a1", status = DraftStatus.DRAFT, updatedAtEpochMillis = 0L)
+        val blankUi = mapDraftToRowUi(blankDraft)
+        assertEquals("No recipient", blankUi.recipientText)
+        assertEquals("No subject", blankUi.subjectText)
+        assertEquals("—", blankUi.timeText)
+        assertNull(blankUi.statusNote)
+        assertFalse(blankUi.isError)
+        assertTrue(blankUi.canEdit)
+
+        val failedDraft = MailDraft(
+            draftId = "d2",
+            accountId = "a1",
+            to = listOf("bob@example.com"),
+            subject = "Quarterly update",
+            status = DraftStatus.FAILED,
+            updatedAtEpochMillis = 1_700_000_000_000L,
+        )
+        val failedUi = mapDraftToRowUi(failedDraft)
+        assertEquals("bob@example.com", failedUi.recipientText)
+        assertEquals("Quarterly update", failedUi.subjectText)
+        assertTrue(failedUi.isError)
+        assertTrue(failedUi.canEdit)
+
+        val uncertainDraft = failedDraft.copy(draftId = "d3", status = DraftStatus.UNCERTAIN)
+        val uncertainUi = mapDraftToRowUi(uncertainDraft)
+        assertTrue(uncertainUi.isError)
+        assertEquals("Check Sent before sending again", uncertainUi.statusNote)
+        assertTrue(uncertainUi.canEdit)
+    }
+
+    @Test
+    fun `mailRowContentDescription includes unread state sender and subject`() {
+        val unreadDesc = mailRowContentDescription(
+            item(sender = "Alice <alice@example.com>", subject = "Design review", unread = true),
+        )
+        assertTrue(unreadDesc.contains("Unread"))
+        assertTrue(unreadDesc.contains("Alice"))
+        assertTrue(unreadDesc.contains("Design review"))
+
+        val readDesc = mailRowContentDescription(
+            item(sender = "Bob <bob@example.com>", subject = "", unread = false),
+        )
+        assertTrue(readDesc.contains("Read"))
+        assertTrue(readDesc.contains("Bob"))
+        assertTrue(readDesc.contains("No subject"))
+    }
+
+    @Test
+    fun `bulk actions cover every message of each selected conversation`() {
+        val thread = item(sender = "a", subject = "s", unread = false).copy(messageId = "m1", threadMessageIds = listOf("m1", "m2"))
+        val single = item(sender = "b", subject = "t", unread = false).copy(messageId = "m3", threadMessageIds = emptyList())
+        assertEquals(listOf("m1", "m2", "m3"), selectedMessageIds(listOf(thread, single), linkedSetOf("m1", "m3")))
     }
 }

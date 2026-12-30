@@ -2,14 +2,19 @@ package com.glassmail.app
 
 import android.content.Context
 import androidx.lifecycle.ViewModelStore
+import com.glassmail.core.imap.ImapException
+import com.glassmail.core.model.MailSyncError
 import com.glassmail.core.model.MailSyncResult
 import com.glassmail.core.security.CredentialStore
 import com.glassmail.domain.mail.DraftRepository
+import com.glassmail.domain.mail.DraftStatus
 import com.glassmail.domain.mail.MailAccount
 import com.glassmail.domain.mail.MailCategory
+import com.glassmail.domain.mail.MailDraft
 import com.glassmail.domain.mail.MailListItem
 import com.glassmail.domain.mail.MailMessage
 import com.glassmail.domain.mail.MailMutation
+import com.glassmail.domain.mail.isBlankContent
 import kotlinx.coroutines.flow.flowOf
 import com.glassmail.domain.mail.OlderMailResult
 import com.glassmail.domain.mail.MailRepository
@@ -213,8 +218,9 @@ class AppViewModelTest {
     }
 
     @Test
-    fun `updateCredential stores original credential before refresh and wipes input`() = runTest(testDispatcher) {
+    fun `updateCredential verifies first stores original credential once and wipes input`() = runTest(testDispatcher) {
         var storedCredential: CharArray? = null
+        coEvery { repository.verifyCredential("account1", any()) } returns Result.success(Unit)
         coEvery { credentialStore.store("account1", any()) } coAnswers {
             // Copy at call time because production wipes the caller's array afterward.
             storedCredential = secondArg<CharArray>().copyOf()
@@ -226,14 +232,41 @@ class AppViewModelTest {
         viewModel.updateCredential("account1", password)
         advanceUntilIdle()
 
+        coVerify(exactly = 1) { repository.verifyCredential("account1", any()) }
         coVerify(exactly = 1) { credentialStore.store("account1", any()) }
         coVerify(exactly = 1) { repository.synchronize("account1") }
         coVerifyOrder {
+            repository.verifyCredential("account1", any())
             credentialStore.store("account1", any())
             repository.synchronize("account1")
         }
+        assertEquals(CredentialUpdateState.Saved, viewModel.credentialUpdateState.value)
         assertArrayEquals(charArrayOf('p', 'a', 's', 's'), storedCredential)
         assertArrayEquals(CharArray(4), password)
+    }
+
+    @Test
+    fun `updateCredential never stores rejected or offline credential and wipes input`() = runTest(testDispatcher) {
+        advanceUntilIdle()
+        coEvery { repository.verifyCredential("account1", any()) } returns Result.failure(ImapException.Authentication())
+        val rejected = charArrayOf('b', 'a', 'd')
+
+        viewModel.updateCredential("account1", rejected)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { credentialStore.store(any(), any()) }
+        assertEquals(CredentialUpdateState.Rejected, viewModel.credentialUpdateState.value)
+        assertArrayEquals(CharArray(3), rejected)
+
+        coEvery { repository.verifyCredential("account1", any()) } returns Result.failure(ImapException.Transport(java.io.IOException("offline")))
+        val offline = charArrayOf('o', 'f', 'f')
+
+        viewModel.updateCredential("account1", offline)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { credentialStore.store(any(), any()) }
+        assertEquals(CredentialUpdateState.Offline, viewModel.credentialUpdateState.value)
+        assertArrayEquals(CharArray(3), offline)
     }
     @Test fun `inbox archive submits every cached member once atomically with remote thread identity`() = runTest(testDispatcher) {
         advanceUntilIdle()
@@ -247,7 +280,8 @@ class AppViewModelTest {
             MailMutation.Archive("account1", "gmail:account1:1", "account1:INBOX", "123"),
             MailMutation.Archive("account1", "gmail:account1:2", "account1:INBOX", "123"),
         ), submitted.single())
-        assertEquals(listOf("gmail:account1:1", "gmail:account1:2"), viewModel.undoableArchive.value?.messageIds)
+        assertEquals(listOf("gmail:account1:1", "gmail:account1:2"), viewModel.undoableRemoval.value?.messageIds)
+        assertEquals("archive", viewModel.undoableRemoval.value?.type)
         coVerify(exactly = 0) { repository.applyMutation(any()) }
     }
 
@@ -312,21 +346,75 @@ class AppViewModelTest {
     }
 
     @Test fun `system labels are skipped while user labels with spaces remain visible`() {
-        val labels = listOf("\\Important", "\\Inbox", "\\Seen", "\\Flagged", "\\Sent", "\\Draft", "Project Alpha", "Work")
+        val labels = listOf("\\Important", "\\Inbox", "\\Seen", "\\Flagged", "\\Sent", "\\Draft", "STARRED", "Important", "Project Alpha", "Work")
         assertEquals("Project Alpha", labels.firstOrNull(::isUserLabelChip))
     }
 
-    @Test fun `threadMutation archive populates undoableArchive while delete does not`() = runTest(testDispatcher) {
+    @Test fun `mutation and threadMutation populate undoableRemoval for archive and delete and undoRemoval reports failure`() = runTest(testDispatcher) {
         advanceUntilIdle()
         val id = "gmail:account1:1"
         viewModel.threadMutation(listOf(id), "archive").join()
-        assertEquals(listOf(id), viewModel.undoableArchive.value?.messageIds)
+        assertEquals(listOf(id), viewModel.undoableRemoval.value?.messageIds)
+        assertEquals("archive", viewModel.undoableRemoval.value?.type)
 
-        viewModel.dismissUndoArchive(viewModel.undoableArchive.value!!.actionId)
-        assertEquals(null, viewModel.undoableArchive.value)
+        viewModel.dismissUndoRemoval(viewModel.undoableRemoval.value!!.actionId)
+        assertEquals(null, viewModel.undoableRemoval.value)
 
         viewModel.threadMutation(listOf(id), "delete").join()
-        assertEquals(null, viewModel.undoableArchive.value)
+        assertEquals(listOf(id), viewModel.undoableRemoval.value?.messageIds)
+        assertEquals("delete", viewModel.undoableRemoval.value?.type)
+
+        coEvery { repository.undoPendingRemovals(listOf(id)) } returns false
+        viewModel.undoRemoval(viewModel.undoableRemoval.value!!.actionId).join()
+        coVerify(exactly = 1) { repository.undoPendingRemovals(listOf(id)) }
+        assertEquals(null, viewModel.undoableRemoval.value)
+        assertEquals("Too late to undo", viewModel.oneShotMessage.value)
+        viewModel.consumeOneShotMessage()
+        assertEquals(null, viewModel.oneShotMessage.value)
+
+        val item = MailListItem(id, "123", "sender", "subject", "", 1, true, false, emptyList(), false)
+        viewModel.mutation(item, "delete").join()
+        assertEquals(listOf(id), viewModel.undoableRemoval.value?.messageIds)
+        assertEquals("delete", viewModel.undoableRemoval.value?.type)
+    }
+
+    @Test fun `saveDraft ignores new blank drafts deletes existing DRAFT row and never deletes non-DRAFT rows`() = runTest(testDispatcher) {
+        mockkObject(RemoteDraftSyncWorker.Companion)
+        try {
+            every { RemoteDraftSyncWorker.cancel(any(), any()) } returns Unit
+            every { RemoteDraftSyncWorker.enqueue(any(), any()) } returns Unit
+
+            val blankNew = MailDraft(draftId = "d-new", accountId = "account1")
+            assertEquals(true, blankNew.isBlankContent())
+            every { draftRepository.observeDraft("d-new") } returns flowOf(null)
+            viewModel.saveDraft(blankNew).join()
+            coVerify(exactly = 0) { draftRepository.saveDraft(any()) }
+            coVerify(exactly = 0) { draftRepository.deleteDraft("d-new") }
+            verify(exactly = 0) { RemoteDraftSyncWorker.enqueue(any(), "d-new") }
+
+            val existingDraft = MailDraft(draftId = "d-existing", accountId = "account1", body = "old", status = DraftStatus.DRAFT)
+            every { draftRepository.observeDraft("d-existing") } returns flowOf(existingDraft)
+            viewModel.saveDraft(MailDraft(draftId = "d-existing", accountId = "account1")).join()
+            verify(exactly = 1) { RemoteDraftSyncWorker.cancel(any(), "d-existing") }
+            coVerify(exactly = 1) { draftRepository.deleteDraft("d-existing") }
+
+            for (protectedStatus in listOf(DraftStatus.QUEUED, DraftStatus.SENDING, DraftStatus.FAILED, DraftStatus.UNCERTAIN, DraftStatus.SENT)) {
+                val protectedId = "d-${protectedStatus.name}"
+                every { draftRepository.observeDraft(protectedId) } returns flowOf(
+                    MailDraft(draftId = protectedId, accountId = "account1", status = protectedStatus),
+                )
+                viewModel.saveDraft(MailDraft(draftId = protectedId, accountId = "account1")).join()
+                coVerify(exactly = 0) { draftRepository.deleteDraft(protectedId) }
+            }
+
+            val replySeed = MailDraft(draftId = "d-reply", accountId = "account1", to = listOf("a@b.com"), body = "\n> quoted")
+            assertEquals(false, replySeed.isBlankContent())
+            viewModel.saveDraft(replySeed).join()
+            coVerify(exactly = 1) { draftRepository.saveDraft(replySeed) }
+            verify(exactly = 1) { RemoteDraftSyncWorker.enqueue(any(), "d-reply") }
+        } finally {
+            unmockkObject(RemoteDraftSyncWorker.Companion)
+        }
     }
 
     @Test
@@ -402,6 +490,86 @@ class AppViewModelTest {
             ),
             viewModel.inboxUiState.value.promotionsSummary,
         )
+    }
+
+    @Test
+    fun `refreshError is set on failure and cleared on success`() = runTest(testDispatcher) {
+        coEvery { repository.synchronize("account1") } returns MailSyncResult.Failure(MailSyncError.Network)
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(MailSyncError.Network, viewModel.refreshError.value)
+
+        coEvery { repository.synchronize("account1") } returns MailSyncResult.Success(1, false)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(null, viewModel.refreshError.value)
+    }
+
+    @Test
+    fun `readerUiState maps loading ready notFound and clears previous message on id switch`() = runTest(testDispatcher) {
+        val msg1 = MailMessage("gmail:account1:1", "t1", "a@test.com", "First", "", "body1", false, 100L, false, false, emptyList())
+        val msg2Flow = MutableStateFlow<MailMessage?>(null)
+        val thread2Flow = MutableStateFlow<List<MailMessage>>(emptyList())
+        val delayedMsg2 = kotlinx.coroutines.flow.flow<MailMessage?> {
+            kotlinx.coroutines.delay(500)
+            emit(null)
+        }
+        val delayedThread2 = kotlinx.coroutines.flow.flow<List<MailMessage>> {
+            kotlinx.coroutines.delay(500)
+            emit(emptyList())
+        }
+
+        every { repository.observeMessage("gmail:account1:1") } returns flowOf(msg1)
+        every { repository.observeThread("gmail:account1:1") } returns flowOf(listOf(msg1))
+        every { repository.observeMessage("gmail:account1:missing") } returns delayedMsg2
+        every { repository.observeThread("gmail:account1:missing") } returns delayedThread2
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.readerUiState.collect() }
+        runCurrent()
+        assertEquals(ReaderStatus.Loading, viewModel.readerUiState.value.status)
+
+        viewModel.selectReaderMessage("gmail:account1:1")
+        runCurrent()
+        assertEquals(ReaderStatus.Ready, viewModel.readerUiState.value.status)
+        assertEquals("gmail:account1:1", viewModel.readerUiState.value.selected?.messageId)
+
+        // Switching to a new id must immediately reset to Loading without flashing msg1.
+        viewModel.selectReaderMessage("gmail:account1:missing")
+        runCurrent()
+        assertEquals(ReaderStatus.Loading, viewModel.readerUiState.value.status)
+        assertEquals(null, viewModel.readerUiState.value.selected)
+        assertEquals(emptyList<MailMessage>(), viewModel.readerUiState.value.thread)
+
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(ReaderStatus.NotFound, viewModel.readerUiState.value.status)
+    }
+
+    @Test
+    fun `markThreadUnread clears active reader selection and emits unread mutation without re-reading`() = runTest(testDispatcher) {
+        val msg = MailMessage("gmail:account1:1", "t1", "a@test.com", "First", "", "body1", false, 100L, false, false, emptyList())
+        every { repository.observeMessage(msg.messageId) } returns flowOf(msg)
+        every { repository.observeThread(msg.messageId) } returns flowOf(listOf(msg))
+        val submitted = mutableListOf<List<MailMutation>>()
+        coEvery { repository.applyMutations(any()) } coAnswers { submitted.add(firstArg()) }
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.readerUiState.collect() }
+        viewModel.selectReaderMessage(msg.messageId)
+        runCurrent()
+        assertEquals(ReaderStatus.Ready, viewModel.readerUiState.value.status)
+
+        viewModel.markThreadUnread(listOf(msg.messageId)).join()
+        runCurrent()
+
+        assertEquals(
+            listOf(listOf(MailMutation.MarkRead("account1", msg.messageId, "account1:INBOX", false, "t1"))),
+            submitted,
+        )
+        assertEquals(ReaderStatus.Loading, viewModel.readerUiState.value.status)
+        assertEquals(null, viewModel.readerUiState.value.selected)
+        coVerify(exactly = 0) { repository.applyMutation(match { it is MailMutation.MarkRead && it.read }) }
     }
 
 }

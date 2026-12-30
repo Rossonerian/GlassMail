@@ -25,7 +25,7 @@ class NotificationCoordinator(private val context: Context, private val preferen
         ) return
         messages.take(MAX_BATCH).forEach { message ->
             val accountId = accountIdForMessage(message.messageId) ?: return@forEach
-            val intent = Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_MESSAGE_ID, message.messageId)
+            val intent = Intent(context, NotificationOpenActivity::class.java).putExtra(NotificationOpenActivity.EXTRA_MESSAGE_ID, message.messageId)
             val pending = PendingIntent.getActivity(context, stableId(message.messageId), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val previews = preferences.read().showNotificationPreviews
             NotificationManagerCompat.from(context).notify(accountTag(accountId), stableId(message.messageId), NotificationCompat.Builder(context, CHANNEL_ID)

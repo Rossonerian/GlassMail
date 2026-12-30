@@ -32,7 +32,7 @@ class PendingMutationExecutor(
                 val createdAt = if (threadId == null) mutation.createdAtEpochMillis else
                     mutations.filter { it.payload == mutation.payload }.maxOf { it.createdAtEpochMillis }
                 if (mutation.state == MutationState.FAILED_PERMANENT ||
-                    (mutation.type == "ARCHIVE" && clock() - createdAt < ARCHIVE_UNDO_MILLIS)) {
+                    (mutation.type in setOf("ARCHIVE", "DELETE") && clock() - createdAt < ARCHIVE_UNDO_MILLIS)) {
                     blocked.add(key)
                     continue
                 }

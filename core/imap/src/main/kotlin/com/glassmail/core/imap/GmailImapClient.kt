@@ -62,8 +62,7 @@ class GmailImapClient(
                     ?: listOf("[Gmail]/Drafts", "Drafts", "Draft").firstOrNull { name -> folders.any { it.name.equals(name, true) } }
                     ?: throw ImapException.Protocol("Server did not advertise a Drafts mailbox")
                 client.selectMailbox(folder)
-                client.replaceDraft(draftId, capabilities)
-                client.append(folder, "\\Draft", rawMessage)
+                client.replaceDraft(draftId, folder, rawMessage, capabilities)
             }
         }
 
@@ -302,6 +301,16 @@ class GmailImapClient(
         }
     }
 
+    /** Signs in and changes nothing; used to check a new App Password before it replaces the stored one. */
+    suspend fun verifyLogin(email: String, password: CharArray) =
+        withContext(Dispatchers.IO.limitedParallelism(1)) {
+            TlsImapConnection.withConnection(host, port, connectTimeoutMillis, readTimeoutMillis) { connection ->
+                val client = ImapCommandClient(connection)
+                client.requireGreeting()
+                client.login(email, password)
+            }
+        }
+
     suspend fun fetchStorageQuota(email: String, password: CharArray): ImapStorageQuota? =
         withContext(Dispatchers.IO.limitedParallelism(1)) {
             TlsImapConnection.withConnection(host, port, connectTimeoutMillis, readTimeoutMillis) { connection ->
@@ -528,7 +537,11 @@ internal class ImapCommandClient(private val connection: ImapCommandConnection) 
                 is ImapResponse.Tagged -> if (response.tag == tag) {
                     when (response.status.uppercase()) {
                         "OK" -> return
-                        "NO", "BAD" -> throw ImapException.Authentication()
+                        "NO", "BAD" -> if (response.isTemporaryLoginFailure()) {
+                            throw ImapException.Transport(IOException("IMAP server temporarily unavailable"))
+                        } else {
+                            throw ImapException.Authentication()
+                        }
                         else -> throw ImapException.Protocol("Unknown IMAP completion status")
                     }
                 } else {
@@ -565,19 +578,29 @@ internal class ImapCommandClient(private val connection: ImapCommandConnection) 
         return ImapStorageQuota(used, limit)
     }
 
-    fun replaceDraft(draftId: String, capabilities: Set<String>) {
-        deleteDraft(draftId, capabilities)
+    fun replaceDraft(draftId: String, folder: String, rawMessage: ByteArray, capabilities: Set<String>) {
+        val oldUids = searchDraftUids(draftId, capabilities)
+        append(folder, "\\Draft", rawMessage)
+        expungeDraftUids(oldUids)
     }
 
     fun deleteDraft(draftId: String, capabilities: Set<String>) {
+        expungeDraftUids(searchDraftUids(draftId, capabilities))
+    }
+
+    private fun searchDraftUids(draftId: String, capabilities: Set<String>): List<Long> {
         val messageId = "<$draftId@glassmail.local>"
-        val search = execute("UID SEARCH HEADER MESSAGE-ID ${quote(messageId)}")
+        val uids = execute("UID SEARCH HEADER MESSAGE-ID ${quote(messageId)}")
             .searchResponses()
-        if (search.isEmpty()) return
-        if (capabilities.none { it.equals("UIDPLUS", ignoreCase = true) }) {
+        if (uids.isNotEmpty() && capabilities.none { it.equals("UIDPLUS", ignoreCase = true) }) {
             throw ImapException.Protocol("Server does not support safe draft replacement")
         }
-        val uidSet = search.joinToString(",")
+        return uids
+    }
+
+    private fun expungeDraftUids(uids: List<Long>) {
+        if (uids.isEmpty()) return
+        val uidSet = uids.joinToString(",")
         execute("UID STORE $uidSet +FLAGS.SILENT (\\Deleted)")
         execute("UID EXPUNGE $uidSet")
     }
@@ -781,22 +804,28 @@ internal class ImapCommandClient(private val connection: ImapCommandConnection) 
         }
         val uids = responses.searchResponses().distinct()
         // Commands are idempotent; a retry safely resolves UIDs again after transport loss.
-        uids.forEach { uid -> applyMutation(ImapMutation(uid, type)) }
+        uids.chunked(200).forEach { chunk ->
+            execute(buildStoreCommand(chunk.joinToString(","), type))
+        }
     }
 
     fun applyMutation(mutation: ImapMutation) {
-        val command = when (mutation.type) {
-            "MARK_READ" -> "UID STORE ${mutation.uid} +FLAGS.SILENT (\\Seen)"
-            "MARK_UNREAD" -> "UID STORE ${mutation.uid} -FLAGS.SILENT (\\Seen)"
-            "STAR" -> "UID STORE ${mutation.uid} +FLAGS.SILENT (\\Flagged)"
-            "UNSTAR" -> "UID STORE ${mutation.uid} -FLAGS.SILENT (\\Flagged)"
-            "DELETE" -> "UID STORE ${mutation.uid} +X-GM-LABELS.SILENT (\\Trash)"
-            "ARCHIVE" -> "UID STORE ${mutation.uid} -X-GM-LABELS.SILENT (\\Inbox)"
-            "ADD_LABEL" -> "UID STORE ${mutation.uid} +X-GM-LABELS.SILENT (${quote(encodeImapUtf7(mutation.payload ?: throw ImapException.Protocol("Missing label")))})"
-            "REMOVE_LABEL" -> "UID STORE ${mutation.uid} -X-GM-LABELS.SILENT (${quote(encodeImapUtf7(mutation.payload ?: throw ImapException.Protocol("Missing label")))})"
+        execute(buildStoreCommand(mutation.uid.toString(), mutation.type, mutation.payload))
+    }
+
+    private fun buildStoreCommand(uidSet: String, type: String, payload: String? = null): String {
+        val action = when (type) {
+            "MARK_READ" -> "+FLAGS.SILENT (\\Seen)"
+            "MARK_UNREAD" -> "-FLAGS.SILENT (\\Seen)"
+            "STAR" -> "+FLAGS.SILENT (\\Flagged)"
+            "UNSTAR" -> "-FLAGS.SILENT (\\Flagged)"
+            "DELETE" -> "+X-GM-LABELS.SILENT (\\Trash)"
+            "ARCHIVE" -> "-X-GM-LABELS.SILENT (\\Inbox)"
+            "ADD_LABEL" -> "+X-GM-LABELS.SILENT (${quote(encodeImapUtf7(payload ?: throw ImapException.Protocol("Missing label")))})"
+            "REMOVE_LABEL" -> "-X-GM-LABELS.SILENT (${quote(encodeImapUtf7(payload ?: throw ImapException.Protocol("Missing label")))})"
             else -> throw ImapException.Protocol("Unsupported pending mutation")
         }
-        execute(command)
+        return "UID STORE $uidSet $action"
     }
 
     private fun execute(command: String, authenticationCommand: Boolean = false): List<ImapResponse> {
@@ -874,8 +903,23 @@ internal object GmailFetchMapper {
             listId = categoryHeaders["list-id"],
             listUnsubscribe = categoryHeaders["list-unsubscribe"],
             listUnsubscribePost = categoryHeaders["list-unsubscribe-post"],
+            replyTo = envelope.addresses(4),
+            to = envelope.addresses(5),
+            cc = envelope.addresses(6),
+            rfcMessageId = envelope.getOrNull(9)?.atomValue()?.trim()?.takeIf(RFC_MESSAGE_ID::matches),
         )
     }
+
+    private val RFC_MESSAGE_ID = Regex("<[^<>\\s]+>")
+
+    /** Bare addresses from one ENVELOPE address list. Group markers have no host and are skipped. */
+    private fun List<ImapValue>.addresses(index: Int): List<String> =
+        getOrNull(index)?.listValue().orEmpty().mapNotNull { entry ->
+            val parts = entry.listValue().orEmpty()
+            val mailbox = parts.getOrNull(2)?.atomValue()
+            val host = parts.getOrNull(3)?.atomValue()
+            if (mailbox.isNullOrBlank() || host.isNullOrBlank()) null else "$mailbox@$host"
+        }.filter { address -> address.none { it.isWhitespace() || it == ',' } }
 
     private fun parseCategoryHeaders(rawHeaders: String): Map<String, String> = buildMap {
         var currentName: String? = null
@@ -953,6 +997,14 @@ private fun parseHeaderValues(raw: String): Map<String, String> = buildMap {
 
 private const val MAX_APPEND_BYTES = 32 * 1024 * 1024
 private const val IDLE_WINDOW_MILLIS = 25 * 60 * 1000L
+private val TEMPORARY_LOGIN_CODES = setOf("UNAVAILABLE", "INUSE", "LIMIT", "OVERQUOTA")
+
+private fun ImapResponse.Tagged.isTemporaryLoginFailure(): Boolean {
+    val responseCode = values.firstOrNull()?.listValue()?.firstOrNull()?.atomValue()?.uppercase()
+    if (responseCode in TEMPORARY_LOGIN_CODES) return true
+    val text = values.mapNotNull { it.atomValue() }.joinToString(" ")
+    return text.contains("Too many simultaneous connections", ignoreCase = true)
+}
 
 private fun List<ImapValue>.uidResponse(name: String): String? = getOrNull(1)?.listValue().orEmpty()
     .takeIf { getOrNull(0)?.atomValue()?.equals("OK", ignoreCase = true) == true }

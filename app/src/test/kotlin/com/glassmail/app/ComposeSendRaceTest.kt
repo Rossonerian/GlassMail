@@ -45,6 +45,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.viewModelScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -517,5 +518,85 @@ class ComposeSendRaceTest {
 
         assertTrue(caught is CancellationException)
         assertEquals("cancelled before SMTP accept", caught?.message)
+    }
+
+    @Test
+    fun leavingComposeBeforeAutosaveKeepsTheLastEdit() = runTest(dispatcher) {
+        val drafts = mockk<DraftRepository>(relaxed = true)
+        every { drafts.observeDraft("quick-exit") } returns flowOf(null)
+        val vm = createViewModel(drafts = drafts, draftId = "quick-exit")
+
+        vm.updateBody("last words")
+        vm.flushPendingSave()
+        vm.viewModelScope.cancel()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        coVerify(exactly = 1) { drafts.saveDraft(match { it.body == "last words" }) }
+    }
+
+    @Test
+    fun blankComposeWithoutRowAcceptsTypingAndDoesNotSaveWhileBlank() = runTest(dispatcher) {
+        val drafts = mockk<DraftRepository>(relaxed = true)
+        every { drafts.observeDraft("missing-id") } returns flowOf(null)
+        val vm = createViewModel(drafts = drafts, draftId = "missing-id")
+
+        vm.updateSubject("x")
+        vm.updateSubject("")
+        advanceTimeBy(500)
+        runCurrent()
+
+        coVerify(exactly = 0) { drafts.saveDraft(any()) }
+        coVerify(exactly = 0) { drafts.deleteDraft(any()) }
+
+        vm.updateBody("hello")
+        advanceTimeBy(500)
+        runCurrent()
+
+        coVerify(exactly = 1) { drafts.saveDraft(match { it.draftId == "missing-id" && it.body == "hello" }) }
+        verify(exactly = 1) { RemoteDraftSyncWorker.enqueue(any(), "missing-id") }
+    }
+
+    @Test
+    fun clearingExistingDraftDeletesRowAndCancelsRemoteDraftSync() = runTest(dispatcher) {
+        val existing = MailDraft(
+            draftId = "draft-1",
+            accountId = account.accountId,
+            subject = "Hello",
+            status = DraftStatus.DRAFT,
+        )
+        val drafts = mockk<DraftRepository>(relaxed = true)
+        every { drafts.observeDraft("draft-1") } returns flowOf(existing)
+        val vm = createViewModel(drafts = drafts, draftId = "draft-1")
+        runCurrent()
+
+        vm.updateSubject("")
+        advanceTimeBy(500)
+        runCurrent()
+
+        verify(atLeast = 1) { RemoteDraftSyncWorker.cancel(any(), "draft-1") }
+        coVerify(exactly = 1) { drafts.deleteDraft("draft-1") }
+    }
+
+    @Test
+    fun clearingNonDraftStatusNeverDeletesRow() = runTest(dispatcher) {
+        for (status in listOf(DraftStatus.QUEUED, DraftStatus.FAILED, DraftStatus.UNCERTAIN)) {
+            val existing = MailDraft(
+                draftId = "draft-${status.name}",
+                accountId = account.accountId,
+                subject = "Hello",
+                status = status,
+            )
+            val drafts = mockk<DraftRepository>(relaxed = true)
+            every { drafts.observeDraft(existing.draftId) } returns flowOf(existing)
+            val vm = createViewModel(drafts = drafts, draftId = existing.draftId)
+            runCurrent()
+
+            vm.updateSubject("")
+            advanceTimeBy(500)
+            runCurrent()
+
+            coVerify(exactly = 0) { drafts.deleteDraft(existing.draftId) }
+        }
     }
 }

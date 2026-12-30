@@ -2,6 +2,7 @@ uniform shader content;
 uniform float2 resolution;
 uniform float cornerRadius;
 uniform float refractionHeight;
+uniform float refractionAmount;
 uniform float chromaticAberrationStrength;
 
 float sdRoundedBox(float2 p, float2 boxSize, float radius) {
@@ -32,7 +33,7 @@ half4 main(float2 p) {
 
     // Fade the lens displacement to zero toward the interior so only the rim refracts.
     float rimFalloff = 1.0 - smoothstep(0.0, max(refractionHeight, 1.0), max(-distanceToEdge, 0.0));
-    float2 displacement = normal * (refractionHeight * rimFalloff);
+    float2 displacement = normal * (refractionAmount * rimFalloff);
     float2 sampleBounds = max(safeSize - float2(1.0), 0.0);
 
     // Split color channels along the same surface normal; this models dispersion without unrelated offsets.

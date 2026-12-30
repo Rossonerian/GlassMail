@@ -39,6 +39,21 @@ class ImapResponseParserTest {
     }
 
     @Test
+    fun `maps envelope recipients and message id for replies`() {
+        val metadata = GmailFetchMapper.map(ImapResponseParser.parse(
+            "* 1 FETCH (UID 7 ENVELOPE (NIL \"Hi\" ((\"Ann Lee\" NIL \"ann\" \"example.com\")) NIL " +
+                "((NIL NIL \"help\" \"example.com\")) ((\"Me\" NIL \"me\" \"example.com\")(\"Team\" NIL \"team\" NIL)) " +
+                "((NIL NIL \"bob\" \"example.com\")) NIL NIL \"<one@example.com>\"))",
+            emptyList(),
+        ))!!
+        assertEquals("Ann Lee <ann@example.com>", metadata.sender)
+        assertEquals(listOf("help@example.com"), metadata.replyTo)
+        assertEquals(listOf("me@example.com"), metadata.to)
+        assertEquals(listOf("bob@example.com"), metadata.cc)
+        assertEquals("<one@example.com>", metadata.rfcMessageId)
+    }
+
+    @Test
     fun `maps empty flags and labels in reconciliation response`() {
         val metadata = GmailFetchMapper.map(ImapResponseParser.parse(
             "* 1 FETCH (FLAGS () X-GM-LABELS () UID 7)", emptyList(),

@@ -2,6 +2,7 @@ uniform shader content;
 uniform float2 resolution;
 uniform float cornerRadius;
 uniform float refractionHeight;
+uniform float refractionAmount;
 
 float sdRoundedBox(float2 p, float2 boxSize, float radius) {
     // One signed-distance function keeps the lens boundary consistent around rounded corners.
@@ -31,7 +32,7 @@ half4 main(float2 p) {
     // The displacement fades into the interior so the center remains a clear view of the backdrop.
     float rimFalloff = 1.0 - smoothstep(0.0, max(refractionHeight, 1.0), max(-distanceToEdge, 0.0));
     float2 samplePosition = clamp(
-        localPosition + normal * (refractionHeight * rimFalloff),
+        localPosition + normal * (refractionAmount * rimFalloff),
         float2(0.0),
         max(safeSize - float2(1.0), 0.0)
     );

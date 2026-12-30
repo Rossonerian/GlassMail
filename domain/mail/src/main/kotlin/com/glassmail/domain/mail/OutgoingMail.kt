@@ -73,6 +73,14 @@ data class DraftAttachment(
     val sizeBytes: Long,
 )
 
+fun MailDraft.isBlankContent(): Boolean =
+    to.all(String::isBlank) &&
+        cc.all(String::isBlank) &&
+        bcc.all(String::isBlank) &&
+        subject.isBlank() &&
+        body.isBlank() &&
+        attachments.isEmpty()
+
 fun sanitizeAttachmentName(raw: String): String = raw.substringAfterLast('/').substringAfterLast('\\')
     .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").trimStart('.', ' ').take(120).ifBlank { "attachment" }
 
@@ -94,14 +102,23 @@ fun validateAddresses(addresses: List<String>): Boolean = addresses.isNotEmpty()
 
 fun replySubject(subject: String): String = if (subject.trim().lowercase(Locale.ROOT).startsWith("re:")) subject else "Re: $subject"
 
-fun replyRecipients(message: MailMessage, ownAddress: String): List<String> = listOf(message.sender)
-    .filter { it.isNotBlank() && !it.equals(ownAddress, ignoreCase = true) }
-    .distinctBy(String::lowercase)
+/** The bare address from either `name@host` or `Name <name@host>`. */
+fun emailAddress(raw: String): String =
+    raw.substringAfterLast('<', missingDelimiterValue = raw).substringBefore('>').trim()
+
+/** Replies go to Reply-To, then the sender. A reply to your own message goes to the people you wrote to. */
+fun replyRecipients(message: MailMessage, ownAddress: String): List<String> {
+    val sender = emailAddress(message.sender)
+    val recipients = if (sender.equals(ownAddress, ignoreCase = true)) message.to else message.replyTo.ifEmpty { listOf(sender) }
+    return recipients.withoutOwn(ownAddress)
+}
 
 fun replyAllRecipients(message: ReceivedMailHeaders, ownAddress: String): List<String> =
-    (message.replyTo + message.to + message.cc)
-        .filter { it.isNotBlank() && !it.equals(ownAddress, ignoreCase = true) }
-        .distinctBy(String::lowercase)
+    (message.replyTo + message.to + message.cc).withoutOwn(ownAddress)
+
+private fun List<String>.withoutOwn(ownAddress: String): List<String> = map(::emailAddress)
+    .filter { it.isNotBlank() && !it.equals(ownAddress, ignoreCase = true) }
+    .distinctBy(String::lowercase)
 
 data class ReceivedMailHeaders(
     val replyTo: List<String> = emptyList(),

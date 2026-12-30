@@ -41,6 +41,10 @@ data class ImapMessageMetadata(
     val listId: String? = null,
     val listUnsubscribe: String? = null,
     val listUnsubscribePost: String? = null,
+    val replyTo: List<String> = emptyList(),
+    val to: List<String> = emptyList(),
+    val cc: List<String> = emptyList(),
+    val rfcMessageId: String? = null,
 )
 
 data class GmailInboxSnapshot(

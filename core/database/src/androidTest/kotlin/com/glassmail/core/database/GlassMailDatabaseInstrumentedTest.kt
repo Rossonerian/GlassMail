@@ -176,20 +176,20 @@ class GlassMailDatabaseInstrumentedTest {
 
     @Test fun accountDeletionRemovesAllAccountRowsAndPreservesOtherAccounts() = runBlocking {
         val sqlite = db.openHelper.writableDatabase
-        HistoricalRows.insert(sqlite, 10, "a")
-        HistoricalRows.insert(sqlite, 10, "b")
+        HistoricalRows.insert(sqlite, 11, "a")
+        HistoricalRows.insert(sqlite, 11, "b")
 
         db.accountDao().deleteWithAccountData("a")
 
         HistoricalRows.assertAbsent(sqlite, "a")
-        HistoricalRows.assertSurvive(sqlite, 10, "b")
+        HistoricalRows.assertSurvive(sqlite, 11, "b")
         assertTrue(ftsMessageIds(sqlite, "Migrationneedle").isEmpty())
         assertEquals(listOf("b:message"), ftsMessageIds(sqlite, "Other"))
     }
 
     @Test fun accountDeletionRollsBackEveryTableWhenTheAccountDeleteFails() = runBlocking {
         val sqlite = db.openHelper.writableDatabase
-        HistoricalRows.insert(sqlite, 10)
+        HistoricalRows.insert(sqlite, 11)
         sqlite.execSQL("CREATE TRIGGER reject_account_delete BEFORE DELETE ON accounts " +
             "WHEN OLD.accountId = 'a' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
 
@@ -200,7 +200,7 @@ class GlassMailDatabaseInstrumentedTest {
             rejected = true
         }
         assertTrue("The injected delete failure must be reached", rejected)
-        HistoricalRows.assertSurvive(sqlite, 10)
+        HistoricalRows.assertSurvive(sqlite, 11)
         assertEquals(listOf("a:message"), ftsMessageIds(sqlite, "Migrationneedle"))
     }
 

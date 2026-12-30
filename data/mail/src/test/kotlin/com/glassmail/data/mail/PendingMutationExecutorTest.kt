@@ -197,6 +197,24 @@ class PendingMutationExecutorTest {
         coVerify(exactly = 0) { imap.applyInboxMutations(any(), any(), any(), any()) }
     }
 
+    @Test fun `delete inside undo window stays pending and sends nothing`() = runTest {
+        var now = 3_000L
+        val rows = linkedMapOf(
+            "del" to mutation.copy(mutationId = "del", type = "DELETE", payload = null),
+        )
+        useRows(rows)
+        val sent = mutableListOf<List<ImapMutation>>()
+        coEvery { imap.applyInboxMutations(any(), any(), any(), any()) } coAnswers { sent.add(thirdArg()); Unit }
+        val timed = PendingMutationExecutor(database, credentials, imap) { now }
+        timed.flush("a", "me@example.com")
+        assertTrue(sent.isEmpty())
+        assertEquals(MutationState.PENDING, rows["del"]?.state)
+        now = 6_000L
+        timed.flush("a", "me@example.com")
+        assertEquals(listOf(listOf(ImapMutation(7, "DELETE"))), sent)
+        assertTrue(rows.isEmpty())
+    }
+
     @Test fun `server rejection blocks newer target intent across flushes until retry`() = runTest {
         val rows = linkedMapOf(
             "old" to mutation.copy(mutationId = "old", type = "MARK_READ"),

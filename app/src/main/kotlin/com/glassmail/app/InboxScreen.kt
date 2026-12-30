@@ -3,6 +3,12 @@
 package com.glassmail.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,12 +18,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,55 +38,50 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.LocalOffer
-import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -82,20 +89,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
+import com.glassmail.core.model.MailSyncError
 import com.glassmail.designsystem.GlassRadius
-import com.glassmail.designsystem.GlassMailTopBar
 import com.glassmail.designsystem.GlassSpacing
-import com.glassmail.designsystem.InboxBarState
-import com.glassmail.designsystem.InboxTopBarState
 import com.glassmail.designsystem.glass.GlassPresets
 import com.glassmail.designsystem.glass.GlassQuality
+import com.glassmail.designsystem.glass.GlassScaffold
 import com.glassmail.designsystem.glass.GlassSurface
-import com.glassmail.designsystem.glass.GlassTier
 import com.glassmail.designsystem.glass.LocalGlassPreferences
+import com.glassmail.domain.mail.ARCHIVE_UNDO_MILLIS
 import com.glassmail.domain.mail.MailAccount
 import com.glassmail.domain.mail.MailCategory
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
+
+internal val UNDO_BAR_DURATION_MILLIS: Long = 4_000L.coerceAtMost(ARCHIVE_UNDO_MILLIS)
+
+/** A selected row stands for its whole conversation, so bulk actions must cover every message in it. */
+internal fun selectedMessageIds(rows: List<com.glassmail.domain.mail.MailListItem>, selected: Set<String>): List<String> =
+    selected.flatMap { id ->
+        rows.firstOrNull { it.messageId == id }?.threadMessageIds?.ifEmpty { null } ?: listOf(id)
+    }.distinct()
 
 enum class InboxFilter {
     All,
@@ -109,44 +122,63 @@ fun InboxScreen(
     account: MailAccount?,
     quality: GlassQuality,
     open: (String) -> Unit,
-    openPalette: () -> Unit,
-    onDockCollapseChanged: (Float) -> Unit,
     listState: LazyListState,
     searchListState: LazyListState,
-    searchExpanded: Boolean,
-    onSearchExpandedChange: (Boolean) -> Unit,
+    searchMode: Boolean = false,
+    onBackFromSearch: () -> Unit = {},
     onAddAccount: () -> Unit = {},
+    active: Boolean = true,
+    showDockPadding: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val state by vm.inboxUiState.collectAsStateWithLifecycle()
+    val appearance by vm.appearance.collectAsStateWithLifecycle()
     val searchState by vm.searchUiState.collectAsStateWithLifecycle()
-    val undoableArchive by vm.undoableArchive.collectAsStateWithLifecycle()
+    val accountUnreadCounts by vm.accountUnreadCounts.collectAsStateWithLifecycle()
+    val undoableRemoval by vm.undoableRemoval.collectAsStateWithLifecycle()
+    val oneShotMessage by vm.oneShotMessage.collectAsStateWithLifecycle()
     val failedMutations by vm.failedMutations.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
     val refreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+    val refreshError by vm.refreshError.collectAsStateWithLifecycle()
     val olderMail by vm.olderMail.collectAsStateWithLifecycle()
+
     val selectedAccount = state.account ?: account ?: state.accounts.firstOrNull()
     val olderAccounts = if (state.unifiedInbox) state.accounts else listOfNotNull(selectedAccount)
     val isSyncing = refreshing || selectedAccount?.syncState?.equals("SYNCING", ignoreCase = true) == true
     val allMessages = state.messages
+
     var activeFilter by rememberSaveable { mutableStateOf(InboxFilter.All) }
     var restoredCategory by rememberSaveable { mutableStateOf(state.selectedCategory) }
     var restoredSearchQuery by rememberSaveable { mutableStateOf(searchState.query) }
-    var accountMenuOpen by remember { mutableStateOf(false) }
+    var accountSheetOpen by remember { mutableStateOf(false) }
+    var filterSheetOpen by remember { mutableStateOf(false) }
     var selectedThreadIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var labelDialogOpen by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
 
-    BackHandler(enabled = searchExpanded) { onSearchExpandedChange(false) }
+    BackHandler(enabled = selectedThreadIds.isNotEmpty()) { selectedThreadIds = emptySet() }
+    BackHandler(enabled = searchMode && selectedThreadIds.isEmpty()) { onBackFromSearch() }
+
     LaunchedEffect(restoredCategory) { vm.selectCategory(restoredCategory) }
-    LaunchedEffect(restoredSearchQuery) { vm.setSearchQuery(restoredSearchQuery) }
-    LaunchedEffect(searchExpanded) {
-        if (searchExpanded) searchFocusRequester.requestFocus()
+    LaunchedEffect(appearance.showCategoryTabs) {
+        if (!appearance.showCategoryTabs && restoredCategory != MailCategory.PRIMARY) {
+            restoredCategory = MailCategory.PRIMARY
+            vm.selectCategory(MailCategory.PRIMARY)
+        }
     }
-    LaunchedEffect(undoableArchive?.actionId) {
-        val action = undoableArchive ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar("Conversation archived", actionLabel = "Undo")
-        if (result == SnackbarResult.ActionPerformed) vm.undoArchive(action.actionId)
-        else vm.dismissUndoArchive(action.actionId)
+    LaunchedEffect(restoredSearchQuery) { vm.setSearchQuery(restoredSearchQuery) }
+    LaunchedEffect(searchMode) {
+        if (searchMode) searchFocusRequester.requestFocus()
+    }
+    LaunchedEffect(undoableRemoval?.actionId) {
+        val action = undoableRemoval ?: return@LaunchedEffect
+        delay(UNDO_BAR_DURATION_MILLIS)
+        vm.dismissUndoRemoval(action.actionId)
+    }
+    LaunchedEffect(oneShotMessage) {
+        if (oneShotMessage == null) return@LaunchedEffect
+        delay(UNDO_BAR_DURATION_MILLIS)
+        vm.consumeOneShotMessage()
     }
 
     val filteredMessages = remember(allMessages, activeFilter) {
@@ -157,405 +189,731 @@ fun InboxScreen(
         }
     }
 
-    val unreadCount = remember(allMessages) { allMessages.count { it.unread } }
-    val starredCount = remember(allMessages) { allMessages.count { it.starred } }
+    val visibleMessages = if (searchMode && searchState.query.isNotBlank()) searchState.messages else filteredMessages
+    val activeListState = if (searchMode) searchListState else listState
 
-    val visibleMessages = if (searchExpanded && searchState.query.isNotBlank()) searchState.messages else filteredMessages
-    val activeListState = if (searchExpanded) searchListState else listState
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    var barState by rememberSaveable { mutableStateOf(InboxBarState.EXPANDED) }
-    LaunchedEffect(activeListState, searchExpanded, selectedThreadIds) {
-        if (searchExpanded) barState = InboxBarState.LOCKED_SEARCH
-        else if (selectedThreadIds.isNotEmpty()) barState = InboxBarState.LOCKED_MULTISELECT
-        snapshotFlow {
-            Triple(
-                activeListState.firstVisibleItemIndex,
-                activeListState.firstVisibleItemScrollOffset,
-                activeListState.canScrollBackward to activeListState.canScrollForward,
-            )
-        }.collect { (index, offsetPx, scrollability) ->
-            if (searchExpanded) {
-                barState = InboxBarState.LOCKED_SEARCH
-            } else if (selectedThreadIds.isNotEmpty()) {
-                barState = InboxBarState.LOCKED_MULTISELECT
-            } else if (!scrollability.first && !scrollability.second) {
-                barState = InboxBarState.EXPANDED
-            } else {
-                val offsetDp = if (index > 0) 25.dp else with(density) { offsetPx.toDp() }
-                if (barState == InboxBarState.LOCKED_SEARCH || barState == InboxBarState.LOCKED_MULTISELECT) {
-                    barState = if (offsetDp > 24.dp) InboxBarState.COLLAPSED else InboxBarState.EXPANDED
-                } else when {
-                    offsetDp > 24.dp -> barState = InboxBarState.COLLAPSED
-                    offsetDp <= 2.dp -> barState = InboxBarState.EXPANDED
-                }
-            }
+    LaunchedEffect(searchState.query, searchMode) {
+        if (searchMode && searchState.query.isNotBlank()) searchListState.scrollToItem(0)
+    }
+
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val systemBarsPadding = WindowInsets.systemBars.asPaddingValues()
+    val categoryUnreadCount = state.unreadByCategory[restoredCategory] ?: allMessages.count { it.unread }
+    val errorBannerText = remember(refreshError, selectedAccount?.syncState) {
+        when (val err = refreshError) {
+            MailSyncError.Network -> "Offline. Showing saved mail."
+            MailSyncError.Authentication -> syncStatus("ERROR_AUTHENTICATION")
+            MailSyncError.Protocol -> syncStatus("ERROR_PROTOCOL")
+            MailSyncError.MissingCredential -> syncStatus("ERROR_MISSINGCREDENTIAL")
+            MailSyncError.Storage -> "Storage full. Free up space and retry."
+            MailSyncError.Cancelled -> "Sync cancelled."
+            null -> selectedAccount?.syncState?.takeIf { it.startsWith("ERROR_", ignoreCase = true) }?.let(::syncStatus)
         }
     }
-    val promotionsSummary = state.promotionsSummary
-    val showPromotionsCard = !searchExpanded &&
-        state.selectedCategory == MailCategory.PRIMARY &&
-        promotionsSummary != null
-    val timeGroups = remember(visibleMessages, searchExpanded) {
-        if (searchExpanded) emptyList() else groupMessagesByTime(visibleMessages)
-    }
 
-    LaunchedEffect(searchState.query, searchExpanded) {
-        if (searchExpanded && searchState.query.isNotBlank()) searchListState.scrollToItem(0)
-    }
-
-    LaunchedEffect(activeListState) {
-        snapshotFlow { activeListState.isScrollInProgress }
-            .collect { isScrolling ->
-                onDockCollapseChanged(if (isScrolling) 1f else 0f)
-            }
-    }
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        snackbarHost = {
-            SnackbarHost(
-                snackbarHostState,
-                modifier = Modifier.padding(bottom = 96.dp),
-            )
-        },
+    GlassScaffold(
+        active = active,
         modifier = modifier.fillMaxSize(),
-    ) { padding ->
-        Box(Modifier.fillMaxSize()) {
+        overlay = {
+            // Short surface-to-transparent fade behind status bar
+            StatusBarFade(Modifier.align(Alignment.TopCenter))
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when {
+                    selectedThreadIds.isNotEmpty() -> SelectionTopBar(
+                        count = selectedThreadIds.size,
+                        quality = quality,
+                        onClose = { selectedThreadIds = emptySet() },
+                        onMarkUnread = {
+                            vm.threadMutation(selectedMessageIds(visibleMessages, selectedThreadIds), "read", desiredRead = false)
+                            selectedThreadIds = emptySet()
+                        },
+                        onArchive = {
+                            vm.threadMutation(selectedMessageIds(visibleMessages, selectedThreadIds), "archive")
+                            selectedThreadIds = emptySet()
+                        },
+                        onTrash = {
+                            vm.threadMutation(selectedMessageIds(visibleMessages, selectedThreadIds), "delete")
+                            selectedThreadIds = emptySet()
+                        },
+                        onStar = {
+                            vm.threadMutation(selectedMessageIds(visibleMessages, selectedThreadIds), "star", desiredStarred = true)
+                            selectedThreadIds = emptySet()
+                        },
+                        onLabels = { labelDialogOpen = true },
+                    )
+                    searchMode -> FloatingSearchHeader(
+                        query = restoredSearchQuery,
+                        quality = quality,
+                        focusRequester = searchFocusRequester,
+                        onQueryChange = { query ->
+                            restoredSearchQuery = query
+                            vm.setSearchQuery(query)
+                        },
+                        onBack = onBackFromSearch,
+                    )
+                    else -> FloatingInboxHeader(
+                        title = if (state.unifiedInbox) "Both inboxes" else categoryLabel(restoredCategory),
+                        unreadCount = categoryUnreadCount,
+                        unifiedInbox = state.unifiedInbox,
+                        accountInitial = (selectedAccount?.email?.firstOrNull() ?: 'G').uppercase(),
+                        filterActive = activeFilter != InboxFilter.All,
+                        quality = quality,
+                        onAccountClick = { accountSheetOpen = true },
+                        onFilterClick = { filterSheetOpen = true },
+                    )
+                }
+
+                if (errorBannerText != null && !searchMode) {
+                    SlimStatusBar(
+                        text = errorBannerText,
+                        actionLabel = "Retry",
+                        isError = false,
+                        onAction = vm::refresh,
+                    )
+                }
+
+                if (failedMutations.isNotEmpty() && !searchMode) {
+                    SlimStatusBar(
+                        text = "${failedMutations.values.sum()} action(s) couldn't be applied",
+                        actionLabel = "Retry",
+                        isError = true,
+                        onAction = { vm.retryFailedActions(failedMutations.keys.toList()) },
+                        onDismiss = { vm.dismissFailedActions(failedMutations.keys.toList()) },
+                    )
+                }
+            }
+
+            // Glass undo bar 56dp above the dock (64dp dock + 10dp bottom margin + 56dp = 130dp above nav bar)
+            val activeRemoval = undoableRemoval
+            val activeNotice = oneShotMessage
+            if (activeRemoval != null || activeNotice != null) {
+                val messageText = when {
+                    activeRemoval != null -> if (activeRemoval.type == "delete") "Moved to Trash" else "Conversation archived"
+                    else -> activeNotice.orEmpty()
+                }
+                GlassUndoBar(
+                    message = messageText,
+                    actionLabel = if (activeRemoval != null) "Undo" else null,
+                    quality = quality,
+                    onAction = {
+                        activeRemoval?.let { vm.undoRemoval(it.actionId) }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 130.dp),
+                )
+            }
+
+            if (filterSheetOpen) {
+                FilterSheet(
+                    activeFilter = activeFilter,
+                    quality = quality,
+                    onSelectFilter = { activeFilter = it },
+                    onRefresh = vm::refresh,
+                    onDismiss = { filterSheetOpen = false },
+                )
+            }
+
+            if (accountSheetOpen) {
+                AccountSheet(
+                    accounts = state.accounts,
+                    selectedAccount = selectedAccount,
+                    unifiedInbox = state.unifiedInbox,
+                    unreadByAccount = accountUnreadCounts,
+                    quality = quality,
+                    onSelectAccount = vm::selectAccount,
+                    onSelectUnified = { vm.setUnifiedInbox(true) },
+                    onAddAccount = onAddAccount,
+                    onDismiss = { accountSheetOpen = false },
+                )
+            }
+        },
+    ) {
+        val topPadding = statusBarTop + 56.dp + 12.dp +
+            (if (errorBannerText != null && !searchMode) 48.dp else 0.dp) +
+            (if (failedMutations.isNotEmpty() && !searchMode) 48.dp else 0.dp)
+        val bottomPadding = systemBarsPadding.calculateBottomPadding() + if (showDockPadding) 128.dp else 24.dp
+
         when {
             selectedAccount == null -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding)
-                        .padding(GlassSpacing.xl),
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(top = topPadding, bottom = bottomPadding)
+                        .padding(horizontal = GlassSpacing.xl),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         Icons.Outlined.Inbox,
                         contentDescription = null,
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(56.dp),
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                     )
                     Spacer(Modifier.height(GlassSpacing.base))
-                    Text("No Account Connected", style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(GlassSpacing.xs))
-                    Text(
-                        if (BuildConfig.DEBUG) "Connect a Gmail account in Settings or seed debug mail."
-                        else "Connect a Gmail account to read your mail.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("No account connected", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(GlassSpacing.base))
                     if (BuildConfig.DEBUG) {
-                        Button(onClick = { vm.seed(100) }) {
+                        Button(onClick = { vm.seed(100) }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("Seed 100 debug messages")
                         }
                     } else {
-                        Button(onClick = onAddAccount) {
+                        Button(onClick = onAddAccount, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("Connect Gmail")
                         }
                     }
                 }
             }
-            searchExpanded && searchState.isLoading -> {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    androidx.compose.material3.CircularProgressIndicator()
-                    Spacer(Modifier.height(GlassSpacing.md))
-                    Text("Searching your cached mail…", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            visibleMessages.isEmpty() && !(showPromotionsCard && activeFilter == InboxFilter.All) -> {
-                EmptyMailboxNotice(
-                    searchExpanded = searchExpanded,
-                    searchQuery = searchState.query,
-                    activeFilter = activeFilter,
-                    syncState = selectedAccount.syncState,
-                    isSyncing = isSyncing,
-                    onRefresh = vm::refresh,
-                    olderFooter = {
-                        if (!searchExpanded) olderAccounts.forEach { target ->
-                            OlderMailFooter(vm, target, olderMail[target.accountId] ?: OlderMailUiState(), isSyncing, state.unifiedInbox)
-                        }
-                    },
+            searchMode && searchState.isLoading -> {
+                InboxSkeletonList(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding)
-                        .padding(GlassSpacing.xl),
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(top = topPadding),
+                )
+            }
+            !searchMode && isSyncing && visibleMessages.isEmpty() -> {
+                InboxSkeletonList(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(top = topPadding),
                 )
             }
             else -> {
-                val scrollBackdrop = com.glassmail.designsystem.glass.LocalBackdropSource.current
-                val scrollFrozen = activeListState.isScrollInProgress
-                androidx.compose.runtime.LaunchedEffect(scrollFrozen) { scrollBackdrop.setFrozen(scrollFrozen) }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
+                        .background(MaterialTheme.colorScheme.surface),
                     state = activeListState,
-                    contentPadding = PaddingValues(
-                        start = GlassSpacing.md,
-                        end = GlassSpacing.md,
-                        top = androidx.compose.animation.core.animateDpAsState(
-                            targetValue = when {
-                                searchExpanded -> 84.dp
-                                selectedThreadIds.isNotEmpty() -> 84.dp
-                                barState == InboxBarState.COLLAPSED -> 72.dp
-                                else -> 320.dp
-                            },
-                            animationSpec = androidx.compose.animation.core.tween(240),
-                            label = "inboxListTopPad",
-                        ).value,
-                        bottom = 128.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
                 ) {
-                    if (!searchExpanded && state.selectedCategory == MailCategory.PRIMARY) {
-                        promotionsSummary?.let { summary ->
-                            item(key = "promotions_summary", contentType = "promotionsSummary") {
-                                StackedPromotionsCard(
-                                    summary = summary,
-                                    onClick = {
-                                        restoredCategory = MailCategory.PROMOTIONS
-                                        vm.selectCategory(MailCategory.PROMOTIONS)
-                                    },
-                                    modifier = Modifier.padding(bottom = GlassSpacing.md),
-                                )
+                    if (searchMode) {
+                        item(key = "search_local_hint", contentType = "searchHint") {
+                            Text(
+                                text = "Results come from mail stored on this phone.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else if (appearance.showCategoryTabs) {
+                        item(key = "category_chips", contentType = "categoryChips") {
+                            LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(GlassSpacing.xs),
+                            ) {
+                                items(MailCategory.all, key = { it }) { category ->
+                                    CompactGlassChip(
+                                        selected = restoredCategory == category,
+                                        onClick = {
+                                            restoredCategory = category
+                                            vm.selectCategory(category)
+                                        },
+                                        label = categoryLabel(category),
+                                        badgeCount = state.unreadByCategory[category] ?: 0,
+                                    )
+                                }
                             }
                         }
                     }
-                    if (searchExpanded) {
-                        items(
+
+                    if (visibleMessages.isEmpty()) {
+                        item(key = "empty_state", contentType = "emptyState") {
+                            EmptyMailboxNotice(
+                                searchMode = searchMode,
+                                searchQuery = searchState.query,
+                                activeFilter = activeFilter,
+                                isSyncing = isSyncing,
+                                onRefresh = vm::refresh,
+                                onClearFilter = { activeFilter = InboxFilter.All },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 64.dp, horizontal = GlassSpacing.xl),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
                             items = visibleMessages,
-                            key = { it.messageId },
-                            contentType = { "mailItem" },
-                        ) { row ->
+                            key = { _, row -> row.messageId },
+                            contentType = { _, _ -> "mailItem" },
+                        ) { index, row ->
                             MailRow(
                                 row = row,
                                 open = open,
                                 vm = vm,
-                                modifier = Modifier.padding(bottom = GlassSpacing.md),
-                                groupedInSection = false,
                                 selected = row.messageId in selectedThreadIds,
                                 selectionMode = selectedThreadIds.isNotEmpty(),
                                 onSelectionChange = { shouldSelect ->
-                                    selectedThreadIds = if (shouldSelect) selectedThreadIds + row.messageId else selectedThreadIds - row.messageId
+                                    selectedThreadIds = if (shouldSelect) {
+                                        selectedThreadIds + row.messageId
+                                    } else {
+                                        selectedThreadIds - row.messageId
+                                    }
                                 },
                             )
-                        }
-                    } else if (timeGroups.isEmpty()) {
-                        item(key = "empty_primary", contentType = "emptyPrimary") {
-                            EmptyMailboxNotice(
-                                searchExpanded = false,
-                                searchQuery = "",
-                                activeFilter = activeFilter,
-                                syncState = selectedAccount.syncState,
-                                isSyncing = isSyncing,
-                                onRefresh = vm::refresh,
-                                olderFooter = {},
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = GlassSpacing.xl, horizontal = GlassSpacing.md),
-                            )
-                        }
-                    } else {
-                        timeGroups.forEach { group ->
-                            item(
-                                key = "header:${group.label}",
-                                contentType = "timeSectionHeader",
-                            ) {
-                                TimeSectionHeader(
-                                    label = group.label,
-                                    count = group.messages.size,
+                            if (index < visibleMessages.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 16.dp + 40.dp + 12.dp, end = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )
-                            }
-                            itemsIndexed(
-                                items = group.messages,
-                                key = { _, row -> row.messageId },
-                                contentType = { _, _ -> "mailItem" },
-                            ) { index, row ->
-                                TimeSectionRowSlice(
-                                    isLast = index == group.messages.lastIndex,
-                                    showDivider = index > 0,
-                                ) {
-                                    MailRow(
-                                        row = row,
-                                        open = open,
-                                        vm = vm,
-                                        groupedInSection = true,
-                                        selected = row.messageId in selectedThreadIds,
-                                        selectionMode = selectedThreadIds.isNotEmpty(),
-                                        onSelectionChange = { shouldSelect ->
-                                            selectedThreadIds = if (shouldSelect) selectedThreadIds + row.messageId else selectedThreadIds - row.messageId
-                                        },
-                                    )
-                                }
                             }
                         }
                     }
-                    if (!searchExpanded) items(olderAccounts, key = { "older:${it.accountId}" }, contentType = { "olderMail" }) { target ->
-                        OlderMailFooter(vm, target, olderMail[target.accountId] ?: OlderMailUiState(), isSyncing, state.unifiedInbox)
+
+                    if (!searchMode) {
+                        items(
+                            items = olderAccounts,
+                            key = { "older:${it.accountId}" },
+                            contentType = { "olderMail" },
+                        ) { target ->
+                            OlderMailFooter(
+                                vm = vm,
+                                account = target,
+                                state = olderMail[target.accountId] ?: OlderMailUiState(),
+                                syncing = isSyncing,
+                                showAccount = state.unifiedInbox,
+                            )
+                        }
                     }
                 }
             }
-
         }
+    }
 
-            val mailboxLabel = if (state.unifiedInbox) "All inboxes" else categoryLabel(restoredCategory)
-            val accountIndex = if (state.unifiedInbox) null else state.accounts.indexOf(selectedAccount).takeIf { it >= 0 }?.plus(1)?.toString()
-            val effectiveBarState = when {
-                searchExpanded -> InboxBarState.LOCKED_SEARCH
-                selectedThreadIds.isNotEmpty() -> InboxBarState.LOCKED_MULTISELECT
-                else -> barState
-            }
-            val topBarState = InboxTopBarState(
-                barState = effectiveBarState,
-                activeMailbox = mailboxLabel,
-                accountFilter = accountIndex,
-                searchQuery = restoredSearchQuery,
-                isSearchFocused = searchExpanded,
-                selectedCategory = categoryLabel(restoredCategory),
-                selectedThreadIds = selectedThreadIds,
-                onExitSelection = { selectedThreadIds = emptySet() },
-                onArchiveSelected = {
-                    if (selectedThreadIds.isNotEmpty()) vm.threadMutation(selectedThreadIds.toList(), "archive")
-                    selectedThreadIds = emptySet()
-                },
-                onDeleteSelected = {
-                    if (selectedThreadIds.isNotEmpty()) vm.threadMutation(selectedThreadIds.toList(), "delete")
-                    selectedThreadIds = emptySet()
-                },
-                onAccountMenu = { accountMenuOpen = true },
-                categoryUnreadCounts = state.unreadByCategory.entries.associate { (category, count) -> categoryLabel(category) to count },
-                onCategorySelected = { label ->
-                    MailCategory.all.firstOrNull { categoryLabel(it) == label }?.let { category ->
-                        restoredCategory = category
-                        vm.selectCategory(category)
-                    }
-                },
-                syncStatus = when {
-                    isSyncing -> "SYNCING"
-                    selectedAccount?.syncState?.startsWith("ERROR_", ignoreCase = true) == true -> syncStatus(selectedAccount.syncState)
-                    else -> "IDLE"
-                },
-                onCollapsePillTap = {
-                    scope.launch {
-                        activeListState.animateScrollToItem(0)
-                        barState = InboxBarState.EXPANDED
-                    }
-                },
-                onSearchToggle = onSearchExpandedChange,
-            )
-            Column(
+    if (labelDialogOpen && selectedThreadIds.isNotEmpty()) {
+        SelectionLabelDialog(
+            onDismiss = { labelDialogOpen = false },
+            onApplyLabel = { label ->
+                selectedThreadIds.forEach { id -> vm.setLabel(id, label, true) }
+                labelDialogOpen = false
+                selectedThreadIds = emptySet()
+            },
+        )
+    }
+}
+
+@Composable
+private fun FloatingInboxHeader(
+    title: String,
+    unreadCount: Int,
+    unifiedInbox: Boolean,
+    accountInitial: String,
+    filterActive: Boolean,
+    quality: GlassQuality,
+    onAccountClick: () -> Unit,
+    onFilterClick: () -> Unit,
+) {
+    GlassSurface(
+        material = GlassPresets.Toolbar.copy(
+            tint = MaterialTheme.colorScheme.surface,
+            opacity = 0.68f,
+            cornerRadius = 28.dp,
+        ),
+        tierOverride = quality,
+        shape = RoundedCornerShape(28.dp),
+        backdropSampling = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = padding.calculateTopPadding()),
-                verticalArrangement = Arrangement.spacedBy(GlassSpacing.xs),
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onAccountClick)
+                    .semantics { contentDescription = "Switch account" },
+                contentAlignment = Alignment.Center,
             ) {
-                GlassMailTopBar(state = topBarState, modifier = Modifier.fillMaxWidth())
-                if (failedMutations.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = GlassSpacing.base, vertical = GlassSpacing.xs)
-                            .clip(RoundedCornerShape(GlassRadius.md))
-                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f))
-                            .padding(horizontal = GlassSpacing.md, vertical = GlassSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(GlassSpacing.sm))
-                        Text("${failedMutations.values.sum()} action(s) couldn't be applied", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        androidx.compose.material3.TextButton(onClick = { vm.retryFailedActions(failedMutations.keys.toList()) }) { Text("Retry", color = MaterialTheme.colorScheme.error) }
-                        androidx.compose.material3.TextButton(onClick = { vm.dismissFailedActions(failedMutations.keys.toList()) }) { Text("Dismiss", color = MaterialTheme.colorScheme.onErrorContainer) }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (unifiedInbox) {
+                        Icon(
+                            imageVector = Icons.Outlined.Group,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        Text(
+                            text = accountInitial,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                     }
                 }
-                if (effectiveBarState == InboxBarState.EXPANDED) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = GlassSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box {
-                            IconButton(onClick = { accountMenuOpen = true }) {
-                                Text(
-                                    text = if (state.unifiedInbox) "✉" else (selectedAccount?.email?.firstOrNull() ?: 'G').uppercase(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            DropdownMenu(expanded = accountMenuOpen, onDismissRequest = { accountMenuOpen = false }) {
-                                state.accounts.forEach { mailboxAccount ->
-                                    DropdownMenuItem(
-                                        text = { Text(mailboxAccount.email) },
-                                        onClick = { accountMenuOpen = false; vm.selectAccount(mailboxAccount.accountId) },
-                                    )
-                                }
-                                if (state.accounts.size > 1) DropdownMenuItem(
-                                    text = { Text("Unified inbox") },
-                                    onClick = { accountMenuOpen = false; vm.setUnifiedInbox(true) },
-                                )
-                                if (state.accounts.size < 2) DropdownMenuItem(
-                                    text = { Text("Add account") },
-                                    onClick = { accountMenuOpen = false; onAddAccount() },
-                                )
-                            }
-                        }
-                        Text(selectedAccount?.email ?: "No account", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                        IconButton(onClick = vm::refresh, enabled = !isSyncing) {
-                            if (isSyncing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.Refresh, contentDescription = "Sync mailbox", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = openPalette) {
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Open command palette", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = GlassSpacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(GlassSpacing.xs),
-                    ) {
-                        items(InboxFilter.values()) { filter ->
-                            CompactGlassChip(
-                                selected = activeFilter == filter,
-                                onClick = { activeFilter = filter },
-                                label = when (filter) {
-                                    InboxFilter.All -> "All (${allMessages.size})"
-                                    InboxFilter.Unread -> "Unread ($unreadCount)"
-                                    InboxFilter.Starred -> "Starred ($starredCount)"
-                                },
-                            )
-                        }
-                    }
-                } else if (effectiveBarState == InboxBarState.LOCKED_SEARCH) {
-                    TextField(
-                        value = restoredSearchQuery,
-                        onValueChange = { query -> restoredSearchQuery = query; vm.setSearchQuery(query) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = GlassSpacing.md, vertical = GlassSpacing.xs)
-                            .focusRequester(searchFocusRequester).clip(RoundedCornerShape(GlassRadius.lg)),
-                        placeholder = { Text("Search sender, subject, or message…") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (restoredSearchQuery.isNotBlank()) IconButton(onClick = { restoredSearchQuery = ""; vm.setSearchQuery("") }) {
-                                Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
-                            }
-                        },
-                        singleLine = true,
-                        colors = TextFieldDefaults.colors(
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                            unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
-                        ),
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$unreadCount unread",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onFilterClick)
+                    .semantics {
+                        contentDescription = if (filterActive) "Filter mail, active" else "Filter mail"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FilterList,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (filterActive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 10.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun FloatingSearchHeader(
+    query: String,
+    quality: GlassQuality,
+    focusRequester: FocusRequester,
+    onQueryChange: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    GlassSurface(
+        material = GlassPresets.Toolbar.copy(
+            tint = MaterialTheme.colorScheme.surface,
+            opacity = 0.90f,
+            cornerRadius = 28.dp,
+        ),
+        tierOverride = quality,
+        shape = RoundedCornerShape(28.dp),
+        backdropSampling = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back to Inbox",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search mail",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Clear,
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionTopBar(
+    count: Int,
+    quality: GlassQuality,
+    onClose: () -> Unit,
+    onMarkUnread: () -> Unit,
+    onArchive: () -> Unit,
+    onTrash: () -> Unit,
+    onStar: () -> Unit,
+    onLabels: () -> Unit,
+) {
+    var moreExpanded by remember { mutableStateOf(false) }
+    GlassSurface(
+        material = GlassPresets.Toolbar.copy(
+            tint = MaterialTheme.colorScheme.surface,
+            opacity = 0.90f,
+            cornerRadius = 28.dp,
+        ),
+        tierOverride = quality,
+        shape = RoundedCornerShape(28.dp),
+        backdropSampling = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close selection")
+            }
+            Text(
+                text = "$count selected",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onMarkUnread, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.MarkEmailUnread, contentDescription = "Mark unread")
+            }
+            IconButton(onClick = onArchive, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Archive, contentDescription = "Archive")
+            }
+            IconButton(onClick = onTrash, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash")
+            }
+            Box {
+                IconButton(onClick = { moreExpanded = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
+                }
+                DropdownMenu(
+                    expanded = moreExpanded,
+                    onDismissRequest = { moreExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Star") },
+                        onClick = {
+                            moreExpanded = false
+                            onStar()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Labels") },
+                        onClick = {
+                            moreExpanded = false
+                            onLabels()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlimStatusBar(
+    text: String,
+    actionLabel: String,
+    isError: Boolean,
+    onAction: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GlassRadius.md))
+            .background(
+                if (isError) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.90f),
+            )
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(actionLabel)
+        }
+        if (onDismiss != null) {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Dismiss")
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassUndoBar(
+    message: String,
+    actionLabel: String?,
+    quality: GlassQuality,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(
+        material = GlassPresets.BottomBar.copy(
+            tint = MaterialTheme.colorScheme.surface,
+            opacity = 0.92f,
+            cornerRadius = 20.dp,
+        ),
+        tierOverride = quality,
+        shape = RoundedCornerShape(20.dp),
+        backdropSampling = true,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (actionLabel != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionLabelDialog(
+    onDismiss: () -> Unit,
+    onApplyLabel: (String) -> Unit,
+) {
+    var labelText by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add label") },
+        text = {
+            OutlinedTextField(
+                value = labelText,
+                onValueChange = { labelText = it },
+                label = { Text("Label name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = labelText.isNotBlank(),
+                onClick = { onApplyLabel(labelText.trim()) },
+            ) {
+                Text("Apply")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -586,10 +944,7 @@ private fun CompactGlassChip(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(GlassRadius.pill))
-            .clickable(
-                role = Role.Tab,
-                onClick = onClick,
-            )
+            .clickable(role = Role.Tab, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 this.selected = selected
             },
@@ -638,377 +993,13 @@ private fun CompactGlassChip(
 }
 
 @Composable
-private fun StackedPromotionsCard(
-    summary: PromotionsSummary,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val senderLabel = remember(summary.latestSender) {
-        parseSenderDisplayName(summary.latestSender).trim()
-    }
-    val previewBody = summary.latestSubject.ifBlank { summary.latestPreview }
-    val previewLine = when {
-        senderLabel.isNotEmpty() && previewBody.isNotBlank() -> "$senderLabel: $previewBody"
-        previewBody.isNotBlank() -> previewBody
-        else -> senderLabel
-    }
-    val hasUnread = summary.unreadCount > 0
-    val badgeText = if (hasUnread) "${summary.unreadCount} new" else "${summary.totalCount}"
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.35f
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        // Deepest stacked layer peek
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .height(24.dp)
-                .clip(RoundedCornerShape(GlassRadius.card))
-                .background(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.60f),
-                )
-                .border(
-                    width = 0.75.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.08f),
-                    shape = RoundedCornerShape(GlassRadius.card),
-                ),
-        )
-        // Middle stacked layer peek
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 5.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(GlassRadius.card))
-                .background(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.78f else 0.85f),
-                )
-                .border(
-                    width = 0.75.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.11f),
-                    shape = RoundedCornerShape(GlassRadius.card),
-                ),
-        )
-        // Foreground Promotions summary card
-        GlassSurface(
-            material = GlassPresets.Card,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp),
-            shape = RoundedCornerShape(GlassRadius.card),
-            tierOverride = GlassTier.LIGHT,
-            backdropSampling = false,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = "Open Promotions",
-                        onClick = onClick,
-                    )
-                    .padding(horizontal = GlassSpacing.base, vertical = GlassSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(GlassSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.LocalOffer,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "Promotions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (previewLine.isNotBlank()) {
-                        Text(
-                            text = previewLine,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(GlassRadius.pill))
-                            .background(
-                                if (hasUnread) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (hasUnread) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberSectionCardColors(): Pair<Color, Color> {
-    val preferences = LocalGlassPreferences.current
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.35f
-    val baseColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val fill = baseColor.copy(alpha = if (preferences.reduceTransparency) 0.98f else 0.94f)
-    val border = MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (preferences.reduceTransparency) 0.18f else 0.14f,
-    )
-    return fill to border
-}
-
-@Composable
-private fun TimeSectionHeader(
-    label: String,
-    count: Int,
-    modifier: Modifier = Modifier,
-) {
-    val (fillColor, borderColor) = rememberSectionCardColors()
-    val cornerRadius = GlassRadius.card
-    val topShape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-    val primaryHighlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(topShape)
-            .background(fillColor)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to primaryHighlight,
-                    1.0f to Color.Transparent,
-                ),
-            )
-            .drawWithCache {
-                val strokePx = 1.dp.toPx()
-                val halfStroke = strokePx / 2f
-                val radiusPx = (cornerRadius.toPx() - halfStroke).coerceAtLeast(0f)
-                val left = halfStroke
-                val top = halfStroke
-                val right = size.width - halfStroke
-                val bottom = size.height
-                val path = Path().apply {
-                    moveTo(left, bottom)
-                    lineTo(left, top + radiusPx)
-                    if (radiusPx > 0f) {
-                        arcTo(
-                            rect = Rect(left, top, left + 2f * radiusPx, top + 2f * radiusPx),
-                            startAngleDegrees = 180f,
-                            sweepAngleDegrees = 90f,
-                            forceMoveTo = false,
-                        )
-                    }
-                    lineTo(right - radiusPx, top)
-                    if (radiusPx > 0f) {
-                        arcTo(
-                            rect = Rect(right - 2f * radiusPx, top, right, top + 2f * radiusPx),
-                            startAngleDegrees = 270f,
-                            sweepAngleDegrees = 90f,
-                            forceMoveTo = false,
-                        )
-                    }
-                    lineTo(right, bottom)
-                }
-                onDrawBehind {
-                    drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-                }
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = GlassSpacing.base,
-                    end = GlassSpacing.base,
-                    top = GlassSpacing.md,
-                    bottom = GlassSpacing.xs,
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimeSectionRowSlice(
-    isLast: Boolean,
-    showDivider: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val (fillColor, borderColor) = rememberSectionCardColors()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.35f
-    val cornerRadius = GlassRadius.card
-    val shape = if (isLast) {
-        RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
-    } else {
-        RectangleShape
-    }
-    val bottomTint = MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (isDark) 0.08f else 0.025f,
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = if (isLast) GlassSpacing.md else 0.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(fillColor)
-                .then(
-                    if (isLast) {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                1.0f to bottomTint,
-                            ),
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .drawWithCache {
-                    val strokePx = 1.dp.toPx()
-                    val halfStroke = strokePx / 2f
-                    val left = halfStroke
-                    val right = size.width - halfStroke
-                    if (isLast) {
-                        val radiusPx = (cornerRadius.toPx() - halfStroke).coerceAtLeast(0f)
-                        val bottom = size.height - halfStroke
-                        val path = Path().apply {
-                            moveTo(left, 0f)
-                            lineTo(left, bottom - radiusPx)
-                            if (radiusPx > 0f) {
-                                arcTo(
-                                    rect = Rect(left, bottom - 2f * radiusPx, left + 2f * radiusPx, bottom),
-                                    startAngleDegrees = 180f,
-                                    sweepAngleDegrees = -90f,
-                                    forceMoveTo = false,
-                                )
-                            }
-                            lineTo(right - radiusPx, bottom)
-                            if (radiusPx > 0f) {
-                                arcTo(
-                                    rect = Rect(right - 2f * radiusPx, bottom - 2f * radiusPx, right, bottom),
-                                    startAngleDegrees = 90f,
-                                    sweepAngleDegrees = -90f,
-                                    forceMoveTo = false,
-                                )
-                            }
-                            lineTo(right, 0f)
-                        }
-                        onDrawBehind {
-                            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-                        }
-                    } else {
-                        onDrawBehind {
-                            drawLine(
-                                color = borderColor,
-                                start = Offset(left, 0f),
-                                end = Offset(left, size.height),
-                                strokeWidth = strokePx,
-                            )
-                            drawLine(
-                                color = borderColor,
-                                start = Offset(right, 0f),
-                                end = Offset(right, size.height),
-                                strokeWidth = strokePx,
-                            )
-                        }
-                    }
-                },
-        ) {
-            if (showDivider) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(
-                        start = GlassSpacing.base + 42.dp + GlassSpacing.md,
-                        end = GlassSpacing.base,
-                    ),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-            }
-            content()
-        }
-    }
-}
-
-@Composable
 private fun EmptyMailboxNotice(
-    searchExpanded: Boolean,
+    searchMode: Boolean,
     searchQuery: String,
     activeFilter: InboxFilter,
-    syncState: String,
     isSyncing: Boolean,
     onRefresh: () -> Unit,
-    olderFooter: @Composable () -> Unit,
+    onClearFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1023,28 +1014,36 @@ private fun EmptyMailboxNotice(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
         )
         Spacer(Modifier.height(GlassSpacing.md))
+        val title = when {
+            searchMode && searchQuery.isNotBlank() -> "No matching messages"
+            searchMode -> "Search mail"
+            activeFilter == InboxFilter.Unread -> "No unread mail"
+            activeFilter == InboxFilter.Starred -> "No starred mail"
+            else -> "Nothing here"
+        }
         Text(
-            when {
-                searchExpanded && searchQuery.isNotBlank() -> "No matching messages"
-                activeFilter == InboxFilter.All -> "Inbox is empty"
-                else -> "No matching messages"
-            },
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(GlassSpacing.xs))
-        Text(
-            syncStatus(syncState),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(GlassSpacing.base))
-        Button(onClick = onRefresh, enabled = !isSyncing) {
-            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(GlassSpacing.xs))
-            Text("Sync Mailbox")
+        if (!searchMode) {
+            if (activeFilter != InboxFilter.All) {
+                Button(onClick = onClearFilter, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Show all mail")
+                }
+            } else {
+                Button(
+                    onClick = onRefresh,
+                    enabled = !isSyncing,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(GlassSpacing.xs))
+                    Text("Check for new mail")
+                }
+            }
         }
-        olderFooter()
     }
 }
 
@@ -1067,7 +1066,9 @@ private fun OlderMailFooter(
 ) {
     if (account.accountId == "debug-fixture") return
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = GlassSpacing.xs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = GlassSpacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showAccount) Text(account.email, style = MaterialTheme.typography.labelMedium)
@@ -1078,7 +1079,8 @@ private fun OlderMailFooter(
                 style = MaterialTheme.typography.bodySmall,
             )
             !state.hasMoreOlder && !state.isLoading -> Text(
-                "No older mail", modifier = Modifier.padding(GlassSpacing.md),
+                "No older mail",
+                modifier = Modifier.padding(GlassSpacing.md),
                 style = MaterialTheme.typography.bodySmall,
             )
             else -> Button(
@@ -1086,11 +1088,93 @@ private fun OlderMailFooter(
                 enabled = !state.isLoading && !syncing,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(when {
-                    state.isLoading -> "Loading older mail…"
-                    state.failed -> "Retry loading older mail"
-                    else -> "Load older mail"
-                })
+                Text(
+                    when {
+                        state.isLoading -> "Loading older mail…"
+                        state.failed -> "Retry loading older mail"
+                        else -> "Load older mail"
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxSkeletonList(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalGlassPreferences.current.reduceMotion
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val pulse by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeletonPulse",
+    )
+    val alpha = if (reduceMotion) 0.5f else pulse
+    Column(modifier = modifier) {
+        repeat(8) { index ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 74.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.45f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(GlassRadius.xs))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * alpha)),
+                        )
+                        Box(
+                            Modifier
+                                .width(36.dp)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(GlassRadius.xs))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.72f)
+                            .height(13.dp)
+                            .clip(RoundedCornerShape(GlassRadius.xs))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.88f)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(GlassRadius.xs))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * alpha)),
+                    )
+                }
+            }
+            if (index < 7) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 16.dp + 40.dp + 12.dp, end = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
             }
         }
     }

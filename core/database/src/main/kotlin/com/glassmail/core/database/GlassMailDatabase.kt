@@ -66,6 +66,12 @@ data class MessageEntity(
     val bodyDownloadState: String = DownloadState.NOT_FETCHED,
     val listUnsubscribe: String? = null,
     val listUnsubscribePost: String? = null,
+    /** Address lists are stored as bare addresses joined by commas. Null means the message was synced before they were kept. */
+    val replyTo: String? = null,
+    val toRecipients: String? = null,
+    val ccRecipients: String? = null,
+    /** The Message-ID header, including its angle brackets. */
+    val rfcMessageId: String? = null,
 )
 
 @Fts4(contentEntity = MessageEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
@@ -386,10 +392,10 @@ interface MailDao {
     @Query("SELECT m.category, COUNT(*) AS unreadCount FROM mailbox_messages mm JOIN messages m ON m.messageId = mm.messageId WHERE mm.mailboxId = :mailboxId AND instr(mm.flags, char(92) || 'Seen') = 0 GROUP BY m.category")
     fun observeCategoryUnreadCounts(mailboxId: String): Flow<List<CategoryUnreadCountRow>>
 
-    @Query("SELECT m.messageId, m.gmailThreadId, m.sender, m.subject, m.preview, m.body, m.contentKind, m.sentAtEpochMillis, COALESCE((SELECT membership.flags FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS flags, COALESCE((SELECT membership.labels FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS labels, m.listUnsubscribe, m.listUnsubscribePost FROM messages m WHERE m.messageId = :messageId LIMIT 1")
+    @Query("SELECT m.messageId, m.gmailThreadId, m.sender, m.subject, m.preview, m.body, m.contentKind, m.sentAtEpochMillis, COALESCE((SELECT membership.flags FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS flags, COALESCE((SELECT membership.labels FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS labels, m.listUnsubscribe, m.listUnsubscribePost, m.replyTo, m.toRecipients, m.ccRecipients, m.rfcMessageId FROM messages m WHERE m.messageId = :messageId LIMIT 1")
     fun observeMessage(messageId: String): Flow<MessageDetailRow?>
 
-    @Query("SELECT m.messageId, m.gmailThreadId, m.sender, m.subject, m.preview, m.body, m.contentKind, m.sentAtEpochMillis, COALESCE((SELECT membership.flags FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS flags, COALESCE((SELECT membership.labels FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS labels, m.listUnsubscribe, m.listUnsubscribePost FROM messages m WHERE m.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) AND (m.messageId = :messageId OR (m.gmailThreadId IS NOT NULL AND m.gmailThreadId != '' AND m.gmailThreadId = (SELECT target.gmailThreadId FROM messages target WHERE target.messageId = :messageId AND target.gmailThreadId IS NOT NULL AND target.gmailThreadId != ''))) ORDER BY m.sentAtEpochMillis ASC")
+    @Query("SELECT m.messageId, m.gmailThreadId, m.sender, m.subject, m.preview, m.body, m.contentKind, m.sentAtEpochMillis, COALESCE((SELECT membership.flags FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS flags, COALESCE((SELECT membership.labels FROM mailbox_messages membership JOIN mailboxes candidate ON candidate.mailboxId = membership.mailboxId WHERE membership.messageId = m.messageId AND candidate.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) ORDER BY CASE WHEN candidate.remoteName = 'INBOX' THEN 0 ELSE 1 END, candidate.mailboxId, membership.uid DESC LIMIT 1), '') AS labels, m.listUnsubscribe, m.listUnsubscribePost, m.replyTo, m.toRecipients, m.ccRecipients, m.rfcMessageId FROM messages m WHERE m.accountId = (SELECT target.accountId FROM messages target WHERE target.messageId = :messageId) AND (m.messageId = :messageId OR (m.gmailThreadId IS NOT NULL AND m.gmailThreadId != '' AND m.gmailThreadId = (SELECT target.gmailThreadId FROM messages target WHERE target.messageId = :messageId AND target.gmailThreadId IS NOT NULL AND target.gmailThreadId != ''))) ORDER BY m.sentAtEpochMillis ASC")
     fun observeThread(messageId: String): Flow<List<MessageDetailRow>>
 
     @Query("SELECT * FROM attachments WHERE messageId = :messageId ORDER BY partId")
@@ -404,7 +410,7 @@ interface MailDao {
 
 data class MailboxMessageRow(val messageId: String, val gmailThreadId: String?, val sender: String?, val subject: String?, val preview: String?, val sentAtEpochMillis: Long?, val flags: String, val labels: String, val hasAttachment: Boolean, val category: String)
 data class CategoryUnreadCountRow(val category: String, val unreadCount: Int)
-data class MessageDetailRow(val messageId: String, val gmailThreadId: String?, val sender: String?, val subject: String?, val preview: String?, val body: String?, val contentKind: String, val sentAtEpochMillis: Long?, val flags: String, val labels: String, val listUnsubscribe: String?, val listUnsubscribePost: String?)
+data class MessageDetailRow(val messageId: String, val gmailThreadId: String?, val sender: String?, val subject: String?, val preview: String?, val body: String?, val contentKind: String, val sentAtEpochMillis: Long?, val flags: String, val labels: String, val listUnsubscribe: String?, val listUnsubscribePost: String?, val replyTo: String? = null, val toRecipients: String? = null, val ccRecipients: String? = null, val rfcMessageId: String? = null)
 
 @Dao
 interface CacheConfigDao {
@@ -518,7 +524,7 @@ interface PendingMutationDao {
     @Query("DELETE FROM pending_mutations WHERE mutationId = :mutationId")
     suspend fun delete(mutationId: String)
 
-    @Query("SELECT * FROM pending_mutations WHERE messageId = :messageId AND type = 'ARCHIVE' AND state = 'PENDING' ORDER BY createdAtEpochMillis DESC, rowid DESC LIMIT 1")
+    @Query("SELECT * FROM pending_mutations WHERE messageId = :messageId AND type IN ('ARCHIVE', 'DELETE') AND state = 'PENDING' ORDER BY createdAtEpochMillis DESC, rowid DESC LIMIT 1")
     suspend fun undoableArchive(messageId: String): PendingMutationEntity?
 }
 
@@ -538,7 +544,7 @@ interface PendingMutationDao {
         CacheConfigEntity::class,
         StorageQuotaEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class GlassMailDatabase : RoomDatabase() {
@@ -561,7 +567,7 @@ abstract class GlassMailDatabase : RoomDatabase() {
             context.applicationContext,
             GlassMailDatabase::class.java,
             "glassmail.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
         .addCallback(object : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)
@@ -643,6 +649,15 @@ abstract class GlassMailDatabase : RoomDatabase() {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE pending_mutations ADD COLUMN previousFlags TEXT NOT NULL DEFAULT ''")
                 database.execSQL("ALTER TABLE pending_mutations ADD COLUMN previousLabels TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Adds the headers needed to address and thread replies. Existing rows stay as they are. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                listOf("replyTo", "toRecipients", "ccRecipients", "rfcMessageId").forEach {
+                    database.execSQL("ALTER TABLE messages ADD COLUMN $it TEXT")
+                }
             }
         }
     }

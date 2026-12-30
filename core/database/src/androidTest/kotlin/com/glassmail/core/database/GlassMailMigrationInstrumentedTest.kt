@@ -36,6 +36,7 @@ class GlassMailMigrationInstrumentedTest {
         GlassMailDatabase.MIGRATION_7_8,
         GlassMailDatabase.MIGRATION_8_9,
         GlassMailDatabase.MIGRATION_9_10,
+        GlassMailDatabase.MIGRATION_10_11,
     )
 
     @After
@@ -52,28 +53,29 @@ class GlassMailMigrationInstrumentedTest {
     @Test fun migrationSevenToEightRebuildsFts() = validateStep(7)
     @Test fun migrationEightToNine() = validateStep(8)
     @Test fun migrationNineToTen() = validateStep(9)
+    @Test fun migrationTenToElevenKeepsMessages() = validateStep(10)
 
-    @Test fun fullOneToTenUpgradeThroughRoomPreservesData() = validateFullUpgrade(1)
-    @Test fun fullSevenToTenUpgradeThroughRoomPreservesData() = validateFullUpgrade(7)
+    @Test fun fullOneToElevenUpgradeThroughRoomPreservesData() = validateFullUpgrade(1)
+    @Test fun fullSevenToElevenUpgradeThroughRoomPreservesData() = validateFullUpgrade(7)
 
     @Test
-    fun freshVersionTenDatabase() {
+    fun freshVersionElevenDatabase() {
         val name = databaseName("fresh")
         withRoom(name) { room ->
             val sqlite = room.openHelper.writableDatabase
-            assertEquals(10, sqlite.version)
-            HistoricalRows.insert(sqlite, 10)
-            HistoricalRows.assertSurvive(sqlite, 10)
+            assertEquals(11, sqlite.version)
+            HistoricalRows.insert(sqlite, 11)
+            HistoricalRows.assertSurvive(sqlite, 11)
             assertFtsFindsMessage(sqlite)
             assertNoForeignKeyViolations(sqlite)
         }
-        // Validate Room's actual fresh schema against the exported v10 schema as well.
-        helper.runMigrationsAndValidate(name, 10, true).use { sqlite ->
-            HistoricalRows.assertSurvive(sqlite, 10)
+        // Validate Room's actual fresh schema against the exported v11 schema as well.
+        helper.runMigrationsAndValidate(name, 11, true).use { sqlite ->
+            HistoricalRows.assertSurvive(sqlite, 11)
             assertFtsFindsMessage(sqlite)
         }
         withRoom(name) { room ->
-            HistoricalRows.assertSurvive(room.openHelper.writableDatabase, 10)
+            HistoricalRows.assertSurvive(room.openHelper.writableDatabase, 11)
         }
     }
 
@@ -99,22 +101,22 @@ class GlassMailMigrationInstrumentedTest {
         // This exercises generated validation and FTS trigger installation, too.
         withRoom(name) { room ->
             val sqlite = room.openHelper.writableDatabase
-            assertEquals(10, sqlite.version)
+            assertEquals(11, sqlite.version)
             HistoricalRows.assertSurvive(sqlite, from)
             assertFtsFindsMessage(sqlite)
             assertNoForeignKeyViolations(sqlite)
             // v1 has no label, attachment, draft, mutation or notification tables.
             // Exercise those newly created tables after the full upgrade and reopen.
-            HistoricalRows.insert(sqlite, 10, "new")
-            HistoricalRows.assertSurvive(sqlite, 10, "new")
+            HistoricalRows.insert(sqlite, 11, "new")
+            HistoricalRows.assertSurvive(sqlite, 11, "new")
             sqlite.execSQL("UPDATE messages SET subject = 'Updatedneedle' WHERE messageId = 'a:message'")
             assertEquals(listOf("a:message"), ftsMessageIds(sqlite, "Updatedneedle"))
             assertTrue(ftsMessageIds(sqlite, "Migrationneedle").isEmpty())
         }
-        helper.runMigrationsAndValidate(name, 10, true).close()
+        helper.runMigrationsAndValidate(name, 11, true).close()
         withRoom(name) { room ->
             val sqlite = room.openHelper.writableDatabase
-            HistoricalRows.assertSurvive(sqlite, 10, "new")
+            HistoricalRows.assertSurvive(sqlite, 11, "new")
             assertEquals(listOf("a:message"), ftsMessageIds(sqlite, "Updatedneedle"))
             assertNoForeignKeyViolations(sqlite)
         }
@@ -156,6 +158,9 @@ class GlassMailMigrationInstrumentedTest {
             9 -> {
                 assertCell(sqlite, "pending_mutations", "previousFlags", "")
                 assertCell(sqlite, "pending_mutations", "previousLabels", "")
+            }
+            10 -> listOf("replyTo", "toRecipients", "ccRecipients", "rfcMessageId").forEach {
+                assertCell(sqlite, "messages", it, null)
             }
         }
     }
@@ -254,6 +259,10 @@ internal object HistoricalRows {
             if (version >= 9) {
                 put("listUnsubscribe", "<mailto:unsubscribe@example.test>")
                 put("listUnsubscribePost", "List-Unsubscribe=One-Click")
+            }
+            if (version >= 11) {
+                put("toRecipients", "a@example.test,b@example.test")
+                put("rfcMessageId", "<one@example.test>")
             }
         }))
         add(Row("mailbox_messages", linkedMapOf(

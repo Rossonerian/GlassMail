@@ -232,27 +232,45 @@ class AccountSyncWorker(
 ) : CoroutineWorker(appContext, parameters) {
     override suspend fun doWork(): Result {
         val accountId = inputData.getString(KEY_ACCOUNT_ID) ?: return Result.failure()
-        return when (val result = SyncRuntime.repository()?.synchronize(accountId) ?: return Result.retry()) {
-            // A successful page is committed before this point. Retry is used only as a
-            // bounded-background continuation for progressive mailbox enumeration; it does
-            // not repeat an uncommitted operation and retains the configured backoff.
-            is MailSyncResult.Success -> if (result.hasMore) Result.retry() else Result.success()
-            is MailSyncResult.Failure -> when (result.error) {
-                MailSyncError.Network -> Result.retry()
+        return runSyncPages(
+            isStopped = { isStopped },
+            synchronize = { SyncRuntime.repository()?.synchronize(accountId) },
+        )
+    }
+
+    companion object {
+        const val KEY_ACCOUNT_ID = "account_id"
+        internal const val MAX_SYNC_PAGES = 10
+    }
+}
+
+internal suspend fun runSyncPages(
+    maxPages: Int = AccountSyncWorker.MAX_SYNC_PAGES,
+    isStopped: () -> Boolean,
+    synchronize: suspend () -> MailSyncResult?,
+): androidx.work.ListenableWorker.Result {
+    var pages = 0
+    while (pages < maxPages && !isStopped()) {
+        when (val result = synchronize() ?: return androidx.work.ListenableWorker.Result.retry()) {
+            // A successful page is committed before this point. Loop up to maxPages
+            // while more remains, then return retry only if more still remains.
+            is MailSyncResult.Success -> {
+                pages++
+                if (!result.hasMore) return androidx.work.ListenableWorker.Result.success()
+            }
+            is MailSyncResult.Failure -> return when (result.error) {
+                MailSyncError.Network -> androidx.work.ListenableWorker.Result.retry()
                 MailSyncError.Authentication,
                 MailSyncError.MissingCredential,
                 MailSyncError.Protocol,
                 MailSyncError.Storage,
-                -> Result.failure()
+                -> androidx.work.ListenableWorker.Result.failure()
                 // Do not turn cooperative cancellation into terminal work failure.
                 MailSyncError.Cancelled -> throw CancellationException("Account sync cancelled")
             }
         }
     }
-
-    companion object {
-        const val KEY_ACCOUNT_ID = "account_id"
-    }
+    return androidx.work.ListenableWorker.Result.retry()
 }
 
 class CacheEvictionWorker(appContext: Context, parameters: WorkerParameters) : CoroutineWorker(appContext, parameters) {

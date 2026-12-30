@@ -12,3 +12,6 @@ signing.properties
 
 # local audit screenshots (large PNGs, evidence lives in release-evidence docs)
 flutter_app/artifacts/
+
+# local device captures
+device-shots/
